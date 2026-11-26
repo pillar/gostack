@@ -32,6 +32,7 @@
 | 工具 | 作用 |
 |---|---|
 | `cmd/gsseed` | 通过 `app.OpenDB`（实例锁、迁移、PRAGMA）与 GameKit API 写入 §23 数据集：10 万玩家、100 万榜单行（10 个周赛季）、每玩家 8 KiB + 1 KiB 存档与会话；分批事务、固定种子可复现。`-verify` 只读核对奖励领取、账本与余额 |
+| `cmd/gsapp` | 通用（非游戏）套件的服务端：`app.Main` + 3 步工作流 `bench.three_steps`；配 `config/bench-general.yaml`。`gsseed -dataset general [-verify]` 写入/核对其数据集。场景、预算来源（PRD §13 或"候选，非 PRD"）与方法见 `docs/BENCHMARK_REPORT.md` §9 |
 | `cmd/gsload` | 开环负载发生器，场景见 `gsload -list`；预热/稳态分段、log-linear 直方图（≤0.8% 误差）、按场景预算判定、`-sat` 饱和搜索、`ws`/`idlehttp` 长连接、JSON 输出；`-pid` 时用 `ps` 采样服务端 RSS/CPU |
 | `cmd/fsyncprobe` | 测数据盘 4 KiB 写 + `fsync(2)` 与 `File.Sync`（macOS 为 F_FULLFSYNC）的延迟 |
 | `driver/` | ADR-0001 驱动对比 Go 基准（modernc vs mattn/go-sqlite3 CGO） |
@@ -116,5 +117,6 @@ done
 |---|---|
 | 工具链（gsseed/gsload/fsyncprobe/driver bench） | 已实现，已在本机运行 |
 | 本机趋势数据 | 见 `docs/BENCHMARK_REPORT.md`（local, not acceptance） |
+| 通用（非游戏）场景（core/WebKit/AgentKit/SaaS 混合） | 工具已实现、本机冒烟通过；**Linux cgroup 与目标机结果均待测** |
 | 1C1G Linux 目标机、独立压测机 | **未运行，全部预算未验证** |
 | 24 h 稳定性、30 min 空闲长连接 | **未运行**（本机只做了 2 min 保持） |

@@ -7,6 +7,8 @@
 //
 //	gsseed -config bench.yaml                 # seed (refuses a non-empty game)
 //	gsseed -config bench.yaml -verify         # read-only economy checks after a run
+//	gsseed -config bench-general.yaml -dataset general            # general (non-game) suite, see general.go
+//	gsseed -config bench-general.yaml -dataset general -verify    # billing/orders/agent checks (server stopped)
 package main
 
 import (
@@ -35,12 +37,34 @@ func main() {
 	seed := flag.Uint64("seed", benchdata.DefaultSeed, "fixed seed for tokens, scores and payloads")
 	batch := flag.Int("batch", 2000, "players per write transaction")
 	verify := flag.Bool("verify", false, "read-only: check reward claims vs ledger vs balances and print counts")
+	dataset := flag.String("dataset", "game", "game (PRD §23 players/boards/saves) or general (billing, webauth, WebKit, AgentKit)")
+	gs := benchdata.DefaultGeneral
+	flag.IntVar(&gs.Tenants, "tenants", gs.Tenants, "general: billing tenants (one API key each)")
+	flag.IntVar(&gs.Accounts, "accounts", gs.Accounts, "general: billing accounts per tenant")
+	flag.IntVar(&gs.Users, "users", gs.Users, "general: webauth users / editor sessions")
+	flag.IntVar(&gs.Sites, "sites", gs.Sites, "general: WebKit sites")
+	flag.IntVar(&gs.Pages, "pages", gs.Pages, "general: published pages per site")
+	flag.IntVar(&gs.Orders, "customers", gs.Orders, "general: billing accounts paying WebKit orders")
 	flag.Parse()
 	cfg, err := config.Load(*cfgPath, nil, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
 	ctx := context.Background()
+	switch *dataset {
+	case "game":
+	case "general":
+		if *verify {
+			if err := verifyGeneral(ctx, cfg); err != nil {
+				log.Fatal(err)
+			}
+			return
+		}
+		seedGeneral(ctx, cfg, *seed, gs)
+		return
+	default:
+		log.Fatalf("unknown -dataset %q (game, general)", *dataset)
+	}
 	if *verify {
 		if err := verifyDB(ctx, cfg.Database.Path); err != nil {
 			log.Fatal(err)

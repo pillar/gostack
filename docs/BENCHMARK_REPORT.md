@@ -142,6 +142,33 @@ macOS 的 `fsync(2)` 不刷新磁盘写缓存，所以**本机所有 FULL 写场
 
 **与 PRD 正式验收的差距**：cgroup 模拟而非真实 1C1G 机器（无独立的 page cache 与内核开销隔离；`MemoryMax` 计入页缓存）；压测客户端与服务同机；稳态 60 s 而非 10 min，未做 24 h 稳定性与 30 min 长连接保持；无 TLS/反向代理；共享主机上有其他负载。
 
+## 9. 通用（非游戏）场景套件（仅方法；**Linux cgroup 结果待测**）
+
+§3/§8 的场景全部走 GameKit 端点（PRD §13 的通用预算也是用游戏端点测的）。通用套件改用核心模块与 WebKit/AgentKit 端点，本节只描述方法，**尚无 Linux 数据**；本机冒烟只证明工具可运行，不作为结果提交。
+
+- **服务**：`benchmarks/cmd/gsapp`（与 `cmd/example` 相同的 `app.Main`，另注册一个无外部 IO 的 3 步工作流 `bench.three_steps`），配置 `benchmarks/config/bench-general.yaml`：`kits: [web, agent]`、`billing.enabled`、`auth.web.enabled`、`synchronous: FULL`、`queue.workers 2`、`queue.poll_interval 500ms`（默认）、`auth.web.max_concurrent_hashes 2`（默认）、Argon2id `m=19 MiB, t=2, p=1`（`modules/webauth` 编译期参数）。与生产配置的偏差：登录的每 IP/每账户限流调高（压测只有一个 IP、复用 1000 个账户；被测的是 Argon2id 成本而非限流器），`idle_timeout = session_ttl`（预置会话在运行中不触发空闲时钟刷新写）。
+- **数据集**（`gsseed -dataset general`，固定种子 20261125，可复现）：10 个计费租户 × 1000 个账户（各有一把 `billing` API key），WebKit 租户 `default` 的 1000 个付款账户与 1 把 `billing web agent` key；1000 个 webauth 用户（均为编辑，各一个预置会话；口令哈希由真实 signup 路径生成一次后复用）；10 个站点 × 1000 篇已发布文章（正文 2 KiB），另有空站点 `bench-edit` 承接编辑写入。账户与页面经 `billing.Service` / `web.Kit` 的 Go API 写入；API key、会话等需要可推导密钥的行直接插入。种子数据在 macOS 上约 4 s、64 MiB。密钥可由种子推导，只能用于一次性压测库。
+- **场景**（`gsload -list`；"候选，非 PRD"表示 PRD 没有该数值，目标是候选值）：
+
+| 场景 | 端点组合 | 目标速率 | 预算 | 预算来源 |
+|---|---|---|---|---|
+| core_apikey_read | `GET /v1/billing/accounts/{id}`（API key 校验 + 主键读） | 500 RPS | P99 ≤50 ms | PRD §13 索引点查 |
+| core_session_me | `GET /v1/auth/me`（会话 cookie） | 500 RPS | P99 ≤50 ms | PRD §13 索引点查 |
+| core_billing_full | 50% debit（Idempotency-Key，2% 重放核对同一 entry）/ 50% reserve+settle（2 请求、2 次 FULL 提交） | 100 操作/s | P99 ≤150 ms | PRD §13 FULL 同步写（速率按操作计） |
+| core_login | `POST /v1/auth/login`（Argon2id 校验 + FULL 插会话） | 10 RPS；另做饱和搜索（×1.25 步进） | P99 ≤500 ms | 候选，非 PRD；关注点是单核可持续登录速率 |
+| web_public_page | 匿名 `GET /v1/web/public/{site}/pages/{slug}`，无 If-None-Match | 500 RPS | P99 ≤50 ms | PRD §13 索引点查 |
+| web_public_304 | 同上，带已知 ETag → 304（100 篇热点页 × 10 站点，启动前预取 ETag；服务端仍读库并哈希） | 500 RPS | P99 ≤50 ms | PRD §13 索引点查 |
+| web_sitemap | `GET .../sitemap.xml`（每站 1000 URL） | 20 RPS | P99 ≤200 ms | 候选，非 PRD |
+| web_editor_write | 编辑会话（cookie + CSRF）创建页面 + 发布（2 请求、2 次 FULL 提交） | 50 操作/s | P99 ≤150 ms | PRD §13 FULL 同步写的 P99 限值；速率为候选 |
+| web_order_pay | API key 下单（Idempotency-Key）+ pay（billing reserve/settle + 状态迁移，约 5 次 FULL 提交） | 20 操作/s | P99 ≤300 ms | 候选，非 PRD |
+| agent_runs | `POST /v1/agent/runs`（Idempotency-Key，2% 重放核对同一 run）；负载结束后排空并按服务端 `finished_at - created_at` 统计端到端 | 10 runs/s；另做饱和搜索 | HTTP 创建 P99 ≤150 ms；端到端 P95 ≤2 s | 创建：PRD §13 FULL 同步写；端到端：候选，非 PRD |
+| saas_mix | 读 80%（账户 20、me 20、公开页 25、304 10、sitemap 5）/ 写 20%（debit 8、reserve+settle 4、编辑写 3、下单+支付 5） | 200 RPS | P99 ≤150 ms | 候选，非 PRD |
+
+- **测量口径**：与游戏场景相同（开环、修正延迟、错误率不含预期业务拒绝、完成速率 <95% 判失败）。多请求操作（reserve+settle、编辑写、下单+支付）的延迟是整个操作的延迟。agent_runs 额外输出 `extra.agent`：201 创建数、稳态运行数、丢失/未成功/重复数（按本次输入 tag 列出全部运行，与客户端记录的 run id 集合比对）、排空耗时、端到端分位、完成吞吐（runs/s）；任何丢失或重复都判失败。端到端包含最长一个 `queue.poll_interval`（500 ms）的轮询等待。
+- **运行后核对**（`gsseed -dataset general -verify`，停服后执行，失败时退出码非 0）：`billing.Service.Reconcile` 全租户 0 差异；每个 paid 订单恰有一条金额相同的 settle 账本行，未付订单无 settle，无孤立 settle；所有 agent 运行为终态且 succeeded，每个成功运行恰有 3 个成功步骤，无未完成的 `agent.run` 任务、无 dead 任务；同时输出全部运行的端到端分位与编辑写入的页面数。已用篡改副本验证它能报出账户余额差异、未付订单有 settle 与非终态运行。
+- **运行**：`SUITE=general benchmarks/scripts/run_linux_cgroup.sh`（服务端 cgroup 1C1G 近似，非交互，退出时停止服务单元；目录需含 `gsapp` 与 `bench-general.yaml`）；本机 `SUITE=general benchmarks/scripts/run_local.sh`。两个脚本默认 `SUITE=all`（先游戏后通用）。`gsreport` 会输出通用场景行、`core_login`/`agent_runs` 饱和行和 AgentKit 端到端表。
+- **局限**：所有通用场景共用一个启用 web+agent 的服务进程（核心场景运行时 kit 空闲，但 2 个队列 worker 仍在轮询）；登录饱和点取决于 CPU 型号与 Argon2id 参数，必须在目标 CPU 上测；agent 端到端从服务端时间戳计算，不含客户端轮询；Linux 结果尚未产生，§8 的结论不覆盖这些场景。
+
 ## 6. 复现
 
 ```sh

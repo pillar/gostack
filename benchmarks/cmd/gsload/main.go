@@ -7,6 +7,7 @@
 //	gsload ... -scenario board -sat                # step the rate up until the budget breaks
 //	gsload ... -scenario ws -conns 3000 -duration 120s [-ws-msg-interval 30s]
 //	gsload ... -scenario idlehttp -conns 3000 -duration 90s
+//	gsload ... -scenario agent_runs -rate 10      # general suite: server cmd/gsapp + bench-general.yaml
 //	gsload -list
 //
 // Results are JSON; every result carries label "local, not acceptance" unless
@@ -32,6 +33,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pillar/gostack/benchmarks/internal/benchdata"
 	"github.com/pillar/gostack/benchmarks/internal/hist"
 )
 
@@ -99,7 +101,8 @@ type flags struct {
 	seed                                 uint64
 	sat                                  bool
 	connRate                             float64
-	wsInterval                           time.Duration
+	wsInterval, agentWait                time.Duration
+	gs                                   benchdata.GeneralSize
 }
 
 func main() {
@@ -121,6 +124,14 @@ func main() {
 	flag.Float64Var(&f.connRate, "conn-rate", 500, "connections opened per second (ws, idlehttp)")
 	flag.DurationVar(&f.wsInterval, "ws-msg-interval", 0, "ws: each connection sends a ping message at this interval (0 = idle)")
 	flag.IntVar(&f.maxInflight, "max-inflight", 4096, "client in-flight cap; arrivals beyond it are counted as client_dropped errors")
+	f.gs = benchdata.DefaultGeneral
+	flag.IntVar(&f.gs.Tenants, "tenants", f.gs.Tenants, "general: seeded billing tenants (as gsseed -dataset general)")
+	flag.IntVar(&f.gs.Accounts, "accounts", f.gs.Accounts, "general: billing accounts per tenant")
+	flag.IntVar(&f.gs.Users, "users", f.gs.Users, "general: webauth users")
+	flag.IntVar(&f.gs.Sites, "sites", f.gs.Sites, "general: WebKit sites")
+	flag.IntVar(&f.gs.Pages, "pages", f.gs.Pages, "general: published pages per site")
+	flag.IntVar(&f.gs.Orders, "customers", f.gs.Orders, "general: billing accounts paying orders")
+	flag.DurationVar(&f.agentWait, "agent-wait", 120*time.Second, "agent_runs: how long to wait for created runs to finish after the load")
 	flag.StringVar(&f.out, "out", "", "write JSON here (default stdout)")
 	flag.StringVar(&f.statePath, "state", "gsload-state.json", "save revision/cursor state carried between runs")
 	flag.StringVar(&f.label, "label", "local, not acceptance", "label stored in results")
@@ -147,6 +158,7 @@ func main() {
 		}
 		c := newClient(f)
 		defer saveState(f.statePath, c.state)
+		c.prefetchETags(sc)
 		rate := f.rate
 		if rate == 0 {
 			rate = sc.budget.TargetRPS
@@ -197,6 +209,7 @@ func newClient(f flags) *client {
 		runID: strconv.FormatInt(time.Now().UnixNano(), 36),
 		hc:    &http.Client{Transport: newTransport(), Timeout: 15 * time.Second}}
 	c.state = &revState{Revs: map[string]int64{}}
+	c.gen = &genState{sz: f.gs, created: map[string]bool{}}
 	if b, err := os.ReadFile(f.statePath); err == nil {
 		if err := json.Unmarshal(b, c.state); err != nil {
 			log.Fatalf("state %s: %v", f.statePath, err)
@@ -382,7 +395,7 @@ func runRate(f flags, c *client, sc scenario, rate float64, warmup, steady time.
 			r := rand.New(rand.NewPCG(f.seed, uint64(i)^uint64(rate*1000)<<40))
 			op := pick(r)
 			sent := time.Now()
-			o := c.run(ctx, op, r)
+			o := c.run(context.WithValue(ctx, recKey{}, rec), op, r)
 			done := time.Now()
 			if !rec {
 				return
@@ -465,6 +478,9 @@ func runRate(f flags, c *client, sc scenario, rate float64, warmup, steady time.
 	if res.ReplayBad > 0 {
 		res.Pass = false
 		res.FailReasons = append(res.FailReasons, fmt.Sprintf("%d idempotent replays returned a different claim", res.ReplayBad))
+	}
+	if post := postRun[sc.name]; post != nil {
+		post(f, c, res)
 	}
 	log.Printf("%s %.0f rps: ok=%d expected=%d errors=%d p50=%.1f p95=%.1f p99=%.1f max=%.1f ms pass=%v",
 		sc.name, rate, res.OK, res.Expected, res.Errors, res.Latency.P50, res.Latency.P95, res.Latency.P99, res.Latency.Max, res.Pass)

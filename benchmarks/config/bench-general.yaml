@@ -1,0 +1,54 @@
+# Benchmark server configuration of the general (non-game) suite: core
+# billing + webauth, WebKit, AgentKit. Server binary: benchmarks/cmd/gsapp
+# (registers the bench.three_steps workflow). Copy next to the data directory
+# (the run scripts do this); relative paths resolve against this file's directory.
+# Everything not listed keeps its default (queue.workers 2, queue.poll_interval
+# 500ms, agent.max_running_per_tenant 8, auth.web.max_concurrent_hashes 2,
+# Argon2id m=19 MiB t=2 p=1 as compiled into modules/webauth).
+# Deviations from a production config, and why:
+#   - auth.web.ip_rate_per_minute / account_rate_per_minute are raised: every
+#     load-generator request comes from one IP and the login scenario reuses
+#     1000 accounts. The limiters are not what is measured here; the Argon2id
+#     cost and the hash-concurrency bound are.
+#   - auth.web.idle_timeout = session_ttl so seeded sessions do not need an
+#     idle-clock refresh write during a run (refresh happens after idle/10).
+profile: lite
+environment: production
+http:
+  listen: 127.0.0.1:18080
+  internal_listen: 127.0.0.1:19090
+  max_body_bytes: 1048576
+  request_timeout: 10s
+  max_concurrent: 512
+database:
+  driver: sqlite
+  path: data-general/app.db
+  analytics_path: data-general/analytics.db
+  read_connections: 2
+  write_connections: 1
+  synchronous: FULL
+  busy_timeout: 5s
+cache:
+  driver: memory
+  max_bytes: 33554432
+queue:
+  driver: sqlite
+  workers: 2
+backup:
+  enabled: false
+  driver: litestream
+log:
+  level: info
+  format: json
+kits: [web, agent]
+billing:
+  enabled: true
+auth:
+  web:
+    enabled: true
+    session_ttl: 720h
+    idle_timeout: 720h
+    ip_rate_per_minute: 1000000
+    account_rate_per_minute: 1000000
+web:
+  public_max_age: 1m

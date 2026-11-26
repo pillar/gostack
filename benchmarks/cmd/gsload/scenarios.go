@@ -80,6 +80,8 @@ type client struct {
 	saveCur atomic.Int64
 	econCur atomic.Int64
 
+	gen *genState // general (non-game) scenarios
+
 	mu      sync.Mutex
 	claims  []claimRec // recent successful claims for replay checks
 	replays struct{ ok, mismatch atomic.Int64 }
@@ -278,6 +280,9 @@ func (c *client) run(ctx context.Context, op string, r *rand.Rand) outcome {
 		sb.WriteString(`]}`)
 		st, b, _, err = c.do(ctx, "POST", c.url("/events/batch"), rp, []byte(sb.String()), nil)
 	default:
+		if o, ok := c.runGeneral(ctx, op, r); ok {
+			return o
+		}
 		panic("unknown op " + op)
 	}
 	o.status = st

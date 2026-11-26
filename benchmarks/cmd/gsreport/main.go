@@ -98,7 +98,28 @@ func kinds(m map[string]int64) string {
 	return strings.Join(s, ", ")
 }
 
-var order = []string{"memory", "config_player", "pointread", "mixed9010", "fullwrite", "board", "save8k", "economy", "gamemix"}
+var order = []string{"memory", "config_player", "pointread", "mixed9010", "fullwrite", "board", "save8k", "economy", "gamemix",
+	// general (non-game) suite
+	"core_apikey_read", "core_session_me", "core_billing_full", "core_login", "web_public_page", "web_public_304",
+	"web_sitemap", "web_editor_write", "web_order_pay", "agent_runs", "saas_mix"}
+
+type agentExtra struct {
+	Extra struct {
+		Agent *struct {
+			Created  int64   `json:"created_201"`
+			Steady   int64   `json:"steady_runs"`
+			Lost     int64   `json:"lost"`
+			NotOK    int64   `json:"not_succeeded"`
+			Dup      int64   `json:"duplicates"`
+			Drained  bool    `json:"drained"`
+			DrainS   float64 `json:"drain_s"`
+			E2E      summary `json:"e2e_created_to_finished"`
+			P95      float64 `json:"e2e_p95_ms"`
+			Budget   string  `json:"e2e_budget"`
+			RunsPerS float64 `json:"runs_per_s_completed"`
+		} `json:"agent"`
+	} `json:"extra"`
+}
 
 func main() {
 	if len(os.Args) != 2 {
@@ -128,7 +149,7 @@ func main() {
 			r.Latency.P50, r.Latency.P99, r.Latency.P999, r.Latency.Max, r.Service.P99, r.ErrorRate*100, srv, cpu, verdict)
 	}
 	fmt.Println()
-	fmt.Println("### 饱和搜索（每步 ×1.5，直到预算分位、错误率或吞吐失败）")
+	fmt.Println("### 饱和搜索（每步按 -step 倍增，默认 ×1.5；core_login 为 ×1.25；直到预算分位、错误率或吞吐失败）")
 	fmt.Println()
 	fmt.Println("| 场景 | 最高通过速率 RPS | 首个失败步 RPS | 失败步实测 | 失败原因 | 失败步错误类型 | 失败步服务端 RSS 峰值 MiB / CPU |")
 	fmt.Println("|---|---|---|---|---|---|---|")
@@ -153,6 +174,17 @@ func main() {
 			}
 		}
 		fmt.Printf("| %s | %.0f | %s | %s | %s | %s | %s |\n", s, r.Highest, fail, got, why, ek, srv)
+	}
+	var ax agentExtra
+	if load(filepath.Join(dir, "target_agent_runs.json"), &ax) && ax.Extra.Agent != nil {
+		a := ax.Extra.Agent
+		fmt.Println()
+		fmt.Println("### AgentKit 运行端到端（created → succeeded，服务端时间戳）")
+		fmt.Println()
+		fmt.Println("| 201 创建 | 稳态运行 | 丢失 / 未成功 / 重复 | 排空 | 端到端 P50 / P95 / P99 / max ms | 端到端预算 | 完成吞吐 runs/s |")
+		fmt.Println("|---|---|---|---|---|---|---|")
+		fmt.Printf("| %d | %d | %d / %d / %d | %v (%.1f s) | %.0f / %.0f / %.0f / %.0f | %s | %.1f |\n", a.Created, a.Steady, a.Lost, a.NotOK, a.Dup,
+			a.Drained, a.DrainS, a.E2E.P50, a.P95, a.E2E.P99, a.E2E.Max, a.Budget, a.RunsPerS)
 	}
 	fmt.Println()
 	fmt.Println("### 长连接")

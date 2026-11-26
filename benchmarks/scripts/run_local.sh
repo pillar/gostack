@@ -10,6 +10,13 @@
 #
 #   benchmarks/scripts/run_local.sh               # everything
 #   PHASES="target conns" benchmarks/scripts/run_local.sh
+#   SUITE=general PHASES="seed target sat verify" benchmarks/scripts/run_local.sh
+#
+# SUITE=game|general|all (default all). game: GameKit dataset and scenarios on
+# cmd/example + bench.yaml. general: non-game dataset (gsseed -dataset general)
+# on benchmarks/cmd/gsapp + bench-general.yaml: core billing/webauth, WebKit,
+# AgentKit, SaaS mix (GENERAL_SCENARIOS); sat = login + agent saturation;
+# verify = gsseed -dataset general -verify. Phases driver/conns are game-only.
 #
 # Environment: BENCH_WORK (data dir, default: a new temp dir on the system disk),
 # OUT (results dir, default benchmarks/results/<date>), WARMUP, DURATION,
@@ -30,12 +37,17 @@ HTTP_HOLD=${HTTP_HOLD:-90s}
 PLAYERS=${PLAYERS:-100000}
 PHASES=${PHASES:-"env driver seed target conns sat verify"}
 SCENARIOS=${SCENARIOS:-"memory config_player pointread mixed9010 fullwrite board save8k economy gamemix"}
+GENERAL_SCENARIOS=${GENERAL_SCENARIOS:-"core_apikey_read core_session_me core_billing_full core_login web_public_page web_public_304 web_sitemap web_editor_write web_order_pay agent_runs saas_mix"}
+SUITE=${SUITE:-all}
+case "$SUITE" in game|general|all) ;; *) echo "SUITE must be game, general or all" >&2; exit 2;; esac
+want() { [[ "$SUITE" == all || "$SUITE" == "$1" ]]; }
 mkdir -p "$OUT" "$WORK/bin"
 echo "work dir: $WORK  results: $OUT"
 has() { [[ " $PHASES " == *" $1 "* ]]; }
 
 (cd "$ROOT" && CGO_ENABLED=0 go build -trimpath -o "$WORK/bin/example" ./cmd/example)
 (cd "$BENCH" && go build -trimpath -o "$WORK/bin/gsseed" ./cmd/gsseed \
+  && CGO_ENABLED=0 go build -trimpath -o "$WORK/bin/gsapp" ./cmd/gsapp \
   && go build -trimpath -o "$WORK/bin/gsload" ./cmd/gsload \
   && go build -trimpath -o "$WORK/bin/fsyncprobe" ./cmd/fsyncprobe \
   && go build -trimpath -o "$WORK/bin/benchsum" ./cmd/benchsum)
@@ -65,7 +77,7 @@ if has env; then
   "$B/fsyncprobe" -dir "$WORK" -n 2000 | sed "s|\"dir\": \".*\"|\"dir\": \"<BENCH_WORK>\"|" > "$OUT/fsync.json"
 fi
 
-if has driver; then
+if has driver && want game; then
   (cd "$BENCH" && go test -tags sqlite_fts5 ./driver -run TestFeatures -v -count=1 | grep FEATURES > "$OUT/driver_features.txt")
   (cd "$BENCH" && go test -tags sqlite_fts5 ./driver -run '^$' -bench . -benchmem -count 5 -cpu 1,4 | tee "$OUT/driver_bench.txt")
   "$B/benchsum" < "$OUT/driver_bench.txt" > "$OUT/driver_bench.md"
@@ -91,15 +103,22 @@ if has driver; then
   cat "$OUT/driver_size.txt"
 fi
 
-if has seed && [[ "${SKIP_SEED:-0}" != 1 ]]; then
+if has seed && [[ "${SKIP_SEED:-0}" != 1 ]] && want game; then
   rm -rf "$WORK/data" "$WORK/gsload-state.json"
   cp "$BENCH/config/bench.yaml" "$WORK/bench.yaml"
   "$B/gsseed" -config "$WORK/bench.yaml" -players "$PLAYERS" > "$OUT/seed.json"
 fi
+if has seed && [[ "${SKIP_SEED:-0}" != 1 ]] && want general; then
+  rm -rf "$WORK/data-general"
+  cp "$BENCH/config/bench-general.yaml" "$WORK/bench-general.yaml"
+  "$B/gsseed" -config "$WORK/bench-general.yaml" -dataset general > "$OUT/seed_general.json"
+fi
 
 server_pid=""
+# start_server <label> [binary] [config]
 start_server() {
-  (cd "$WORK" && GOMAXPROCS=1 GOMEMLIMIT=900MiB exec "$B/example" --config bench.yaml serve >> "$WORK/server.log" 2>&1) &
+  local bin=${2:-$B/example} cfg=${3:-bench.yaml}
+  (cd "$WORK" && GOMAXPROCS=1 GOMEMLIMIT=900MiB exec "$bin" --config "$cfg" serve >> "$WORK/server.log" 2>&1) &
   server_pid=$!
   for _ in $(seq 100); do curl -fs http://127.0.0.1:18080/readyz >/dev/null 2>&1 && break; sleep 0.1; done
   sleep 5
@@ -112,7 +131,7 @@ stop_server() {
 trap stop_server EXIT
 L() { "$B/gsload" -url http://127.0.0.1:18080 -players "$PLAYERS" -pid "$server_pid" -state "$WORK/gsload-state.json" "$@"; }
 
-if has target; then
+if has target && want game; then
   start_server target
   for s in $SCENARIOS; do
     L -scenario "$s" -warmup "$WARMUP" -duration "$DURATION" -out "$OUT/target_$s.json"
@@ -120,7 +139,7 @@ if has target; then
   stop_server
 fi
 
-if has conns; then
+if has conns && want game; then
   start_server conns
   L -scenario ws -conns "$CONNS" -duration "$CONN_HOLD" -out "$OUT/conns_ws_idle.json"
   L -scenario ws -conns "$CONNS" -duration "$CONN_HOLD" -ws-msg-interval 30s -out "$OUT/conns_ws_active.json"
@@ -128,7 +147,7 @@ if has conns; then
   stop_server
 fi
 
-if has sat; then
+if has sat && want game; then
   start_server sat
   for s in $SCENARIOS; do
     L -scenario "$s" -sat -sat-warmup "$SAT_WARMUP" -sat-duration "$SAT_DURATION" -out "$OUT/sat_$s.json"
@@ -136,12 +155,28 @@ if has sat; then
   stop_server
 fi
 
-if has verify; then
+if has verify && want game; then
   "$B/gsseed" -config "$WORK/bench.yaml" -verify > "$OUT/verify_economy.json"
   # Note: on the 100k-player dataset `game reconcile` did not finish in 8.5 min (see results/2026-11-25/verify_reconcile_note.txt).
   if [[ "${RECONCILE:-0}" == 1 ]]; then
     (cd "$WORK" && "$B/example" --config bench.yaml --json game reconcile bench) > "$OUT/verify_reconcile.json" || echo "reconcile failed or reported mismatches" >&2
   fi
   (cd "$WORK/data" && for f in *.db *.db-wal; do [[ -e $f ]] && echo "$(wc -c < "$f" | xargs) $f" || true; done) > "$OUT/data_files.txt"
+fi
+if want general && { has target || has sat; }; then
+  start_server general "$B/gsapp" bench-general.yaml
+  if has target; then
+    for s in $GENERAL_SCENARIOS; do
+      L -scenario "$s" -warmup "$WARMUP" -duration "$DURATION" -out "$OUT/target_$s.json"
+    done
+  fi
+  if has sat; then
+    L -scenario core_login -sat -rate 5 -step 1.25 -sat-warmup "$SAT_WARMUP" -sat-duration "$SAT_DURATION" -out "$OUT/sat_core_login.json"
+    L -scenario agent_runs -sat -rate 10 -sat-warmup "$SAT_WARMUP" -sat-duration "$SAT_DURATION" -out "$OUT/sat_agent_runs.json"
+  fi
+  stop_server
+fi
+if has verify && want general; then
+  "$B/gsseed" -config "$WORK/bench-general.yaml" -dataset general -verify > "$OUT/verify_general.json" || echo "general verify reported problems" >&2
 fi
 echo "done: $OUT"
