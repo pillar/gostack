@@ -1,0 +1,54 @@
+# Benchmark server configuration of the SaaS suite (kits: [saas]). Server
+# binary: cmd/example. Relative paths resolve against this file's directory.
+# Everything not listed keeps its default (queue.workers 2, poll_interval 500ms).
+# Deviations from a production config, and why:
+#   - auth.web.ip/account rate limits are raised (one load-generator IP).
+#   - auth.web.idle_timeout = session_ttl: seeded sessions need no idle-clock
+#     refresh write during a run.
+#   - Plan bench-renew exists only for the renewal throughput test: gsseed
+#     subscribes 2000 orgs to it with a clock one month in the past, so their
+#     renewal jobs are due when the server starts.
+profile: lite
+environment: production
+http:
+  listen: 127.0.0.1:18080
+  internal_listen: 127.0.0.1:19090
+  max_body_bytes: 1048576
+  request_timeout: 10s
+  max_concurrent: 512
+database:
+  driver: sqlite
+  path: data-saas/app.db
+  analytics_path: data-saas/analytics.db
+  read_connections: 2
+  write_connections: 1
+  synchronous: FULL
+  busy_timeout: 5s
+cache:
+  driver: memory
+  max_bytes: 33554432
+queue:
+  driver: sqlite
+  workers: 2
+backup:
+  enabled: false
+  driver: litestream
+log:
+  level: info
+  format: json
+kits: [saas]
+billing:
+  enabled: true
+auth:
+  web:
+    enabled: true
+    session_ttl: 720h
+    idle_timeout: 720h
+    ip_rate_per_minute: 1000000
+    account_rate_per_minute: 1000000
+saas:
+  api_key_scopes: [web]
+  plans:
+    - {id: free, name: Free, price: 0, currency: USD, period: month, entitlements: {seats: 3}}
+    - {id: pro, name: Pro, price: 1900, currency: USD, period: month, entitlements: {seats: 25, projects: 100}}
+    - {id: bench-renew, name: Bench renew, price: 100, currency: USD, period: month, entitlements: {seats: 5}}

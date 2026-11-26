@@ -9,6 +9,9 @@
 //	gsseed -config bench.yaml -verify         # read-only economy checks after a run
 //	gsseed -config bench-general.yaml -dataset general            # general (non-game) suite, see general.go
 //	gsseed -config bench-general.yaml -dataset general -verify    # billing/orders/agent checks (server stopped)
+//	gsseed -config bench-maas.yaml -dataset maas [-verify]         # MaaS tenants/keys/accounts; usage vs ledger checks
+//	gsseed -config bench-saas.yaml -dataset saas [-verify]         # SaaS users/orgs/subscriptions; renewal checks
+//	gsseed -config bench-saas.yaml -dataset saas -wait-renewals    # while serving: renewal throughput (read-only)
 package main
 
 import (
@@ -37,7 +40,14 @@ func main() {
 	seed := flag.Uint64("seed", benchdata.DefaultSeed, "fixed seed for tokens, scores and payloads")
 	batch := flag.Int("batch", 2000, "players per write transaction")
 	verify := flag.Bool("verify", false, "read-only: check reward claims vs ledger vs balances and print counts")
-	dataset := flag.String("dataset", "game", "game (PRD §23 players/boards/saves) or general (billing, webauth, WebKit, AgentKit)")
+	dataset := flag.String("dataset", "game", "game (PRD §23 players/boards/saves), general (billing, webauth, WebKit, AgentKit), maas or saas")
+	maasTenants := flag.Int("maas-tenants", 10, "maas: tenants (one maas key and maas-USD account each)")
+	ss := benchdata.DefaultSaaS
+	flag.IntVar(&ss.Orgs, "orgs", ss.Orgs, "saas: orgs with plan pro (owner + 4 members)")
+	flag.IntVar(&ss.Pool, "pool", ss.Pool, "saas: member/invitee users")
+	flag.IntVar(&ss.Renewals, "renewals", ss.Renewals, "saas: subscriptions due at server start")
+	waitRen := flag.Bool("wait-renewals", false, "saas: while the server runs, wait for all due renewals and report renewals/s")
+	waitTimeout := flag.Duration("wait-timeout", 10*time.Minute, "saas -wait-renewals: give up after this long")
 	gs := benchdata.DefaultGeneral
 	flag.IntVar(&gs.Tenants, "tenants", gs.Tenants, "general: billing tenants (one API key each)")
 	flag.IntVar(&gs.Accounts, "accounts", gs.Accounts, "general: billing accounts per tenant")
@@ -62,8 +72,31 @@ func main() {
 		}
 		seedGeneral(ctx, cfg, *seed, gs)
 		return
+	case "maas":
+		if *verify {
+			if err := verifyMaas(ctx, cfg); err != nil {
+				log.Fatal(err)
+			}
+			return
+		}
+		seedMaas(ctx, cfg, *seed, *maasTenants)
+		return
+	case "saas":
+		var err error
+		switch {
+		case *waitRen:
+			err = waitRenewals(ctx, cfg, ss.Renewals, *waitTimeout)
+		case *verify:
+			err = verifySaaS(ctx, cfg, ss)
+		default:
+			seedSaaS(ctx, cfg, *seed, ss)
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		return
 	default:
-		log.Fatalf("unknown -dataset %q (game, general)", *dataset)
+		log.Fatalf("unknown -dataset %q (game, general, maas, saas)", *dataset)
 	}
 	if *verify {
 		if err := verifyDB(ctx, cfg.Database.Path); err != nil {

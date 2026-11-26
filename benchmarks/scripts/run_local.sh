@@ -17,6 +17,11 @@
 # on benchmarks/cmd/gsapp + bench-general.yaml: core billing/webauth, WebKit,
 # AgentKit, SaaS mix (GENERAL_SCENARIOS); sat = login + agent saturation;
 # verify = gsseed -dataset general -verify. Phases driver/conns are game-only.
+# SUITE=maas: cmd/example + bench-maas.yaml against the fake upstream
+# gsupstream (started here, not part of the measured server); target = models,
+# chat, stream + 200 concurrent long streams (MAAS_STREAMS). SUITE=saas:
+# cmd/example + bench-saas.yaml; target = renewal throughput + reads + writes.
+# SUITE=all runs every suite.
 #
 # Environment: BENCH_WORK (data dir, default: a new temp dir on the system disk),
 # OUT (results dir, default benchmarks/results/<date>), WARMUP, DURATION,
@@ -39,7 +44,8 @@ PHASES=${PHASES:-"env driver seed target conns sat verify"}
 SCENARIOS=${SCENARIOS:-"memory config_player pointread mixed9010 fullwrite board save8k economy gamemix"}
 GENERAL_SCENARIOS=${GENERAL_SCENARIOS:-"core_apikey_read core_session_me core_billing_full core_login web_public_page web_public_304 web_sitemap web_editor_write web_order_pay agent_runs saas_mix"}
 SUITE=${SUITE:-all}
-case "$SUITE" in game|general|all) ;; *) echo "SUITE must be game, general or all" >&2; exit 2;; esac
+case "$SUITE" in game|general|maas|saas|all) ;; *) echo "SUITE must be game, general, maas, saas or all" >&2; exit 2;; esac
+MAAS_STREAMS=${MAAS_STREAMS:-200}
 want() { [[ "$SUITE" == all || "$SUITE" == "$1" ]]; }
 mkdir -p "$OUT" "$WORK/bin"
 echo "work dir: $WORK  results: $OUT"
@@ -48,6 +54,7 @@ has() { [[ " $PHASES " == *" $1 "* ]]; }
 (cd "$ROOT" && CGO_ENABLED=0 go build -trimpath -o "$WORK/bin/example" ./cmd/example)
 (cd "$BENCH" && go build -trimpath -o "$WORK/bin/gsseed" ./cmd/gsseed \
   && CGO_ENABLED=0 go build -trimpath -o "$WORK/bin/gsapp" ./cmd/gsapp \
+  && go build -trimpath -o "$WORK/bin/gsupstream" ./cmd/gsupstream \
   && go build -trimpath -o "$WORK/bin/gsload" ./cmd/gsload \
   && go build -trimpath -o "$WORK/bin/fsyncprobe" ./cmd/fsyncprobe \
   && go build -trimpath -o "$WORK/bin/benchsum" ./cmd/benchsum)
@@ -113,6 +120,13 @@ if has seed && [[ "${SKIP_SEED:-0}" != 1 ]] && want general; then
   cp "$BENCH/config/bench-general.yaml" "$WORK/bench-general.yaml"
   "$B/gsseed" -config "$WORK/bench-general.yaml" -dataset general > "$OUT/seed_general.json"
 fi
+for k in maas saas; do
+  if has seed && [[ "${SKIP_SEED:-0}" != 1 ]] && want $k; then
+    rm -rf "$WORK/data-$k"
+    cp "$BENCH/config/bench-$k.yaml" "$WORK/bench-$k.yaml"
+    "$B/gsseed" -config "$WORK/bench-$k.yaml" -dataset $k > "$OUT/seed_$k.json"
+  fi
+done
 
 server_pid=""
 # start_server <label> [binary] [config]
@@ -128,7 +142,12 @@ stop_server() {
   [[ -n "$server_pid" ]] && kill -TERM "$server_pid" && wait "$server_pid" || true
   server_pid=""
 }
-trap stop_server EXIT
+upstream_pid=""
+stop_upstream() {
+  [[ -n "$upstream_pid" ]] && kill -TERM "$upstream_pid" && wait "$upstream_pid" || true
+  upstream_pid=""
+}
+trap 'stop_server; stop_upstream' EXIT
 L() { "$B/gsload" -url http://127.0.0.1:18080 -players "$PLAYERS" -pid "$server_pid" -state "$WORK/gsload-state.json" "$@"; }
 
 if has target && want game; then
@@ -178,5 +197,33 @@ if want general && { has target || has sat; }; then
 fi
 if has verify && want general; then
   "$B/gsseed" -config "$WORK/bench-general.yaml" -dataset general -verify > "$OUT/verify_general.json" || echo "general verify reported problems" >&2
+fi
+
+if want maas && has target; then
+  "$B/gsupstream" -listen 127.0.0.1:18091 >> "$WORK/upstream.log" 2>&1 &
+  upstream_pid=$!
+  for _ in $(seq 50); do curl -fs http://127.0.0.1:18091/healthz >/dev/null 2>&1 && break; sleep 0.1; done
+  start_server maas "$B/example" bench-maas.yaml
+  for s in maas_models maas_chat maas_stream; do
+    L -scenario "$s" -warmup "$WARMUP" -duration "$DURATION" -out "$OUT/target_$s.json"
+  done
+  L -scenario maas_streams -conns "$MAAS_STREAMS" -conn-rate 50 -out "$OUT/streams_maas.json"
+  stop_server
+  stop_upstream
+fi
+if has verify && want maas; then
+  "$B/gsseed" -config "$WORK/bench-maas.yaml" -dataset maas -verify > "$OUT/verify_maas.json" || echo "maas verify reported problems" >&2
+fi
+
+if want saas && has target; then
+  start_server saas "$B/example" bench-saas.yaml
+  (cd "$WORK" && "$B/gsseed" -config bench-saas.yaml -dataset saas -wait-renewals) > "$OUT/renewals_saas.json" || echo "renewals incomplete" >&2
+  for s in saas_reads saas_writes; do
+    L -scenario "$s" -warmup "$WARMUP" -duration "$DURATION" -out "$OUT/target_$s.json"
+  done
+  stop_server
+fi
+if has verify && want saas; then
+  "$B/gsseed" -config "$WORK/bench-saas.yaml" -dataset saas -verify > "$OUT/verify_saas.json" || echo "saas verify reported problems" >&2
 fi
 echo "done: $OUT"

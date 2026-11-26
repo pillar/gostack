@@ -103,6 +103,9 @@ type flags struct {
 	connRate                             float64
 	wsInterval, agentWait                time.Duration
 	gs                                   benchdata.GeneralSize
+	ss                                   benchdata.SaaSSize
+	maasTenants, longChunks              int
+	longInterval                         time.Duration
 }
 
 func main() {
@@ -131,6 +134,12 @@ func main() {
 	flag.IntVar(&f.gs.Sites, "sites", f.gs.Sites, "general: WebKit sites")
 	flag.IntVar(&f.gs.Pages, "pages", f.gs.Pages, "general: published pages per site")
 	flag.IntVar(&f.gs.Orders, "customers", f.gs.Orders, "general: billing accounts paying orders")
+	flag.IntVar(&f.maasTenants, "maas-tenants", 10, "maas: seeded tenants (as gsseed -dataset maas)")
+	flag.IntVar(&f.longChunks, "long-chunks", benchdata.UpstreamLongChunks, "maas_streams: chunks of gsupstream's long profile (must match gsupstream -long-chunks)")
+	flag.DurationVar(&f.longInterval, "long-interval", benchdata.UpstreamLongIntervalMs*time.Millisecond, "maas_streams: gsupstream -long-interval")
+	f.ss = benchdata.DefaultSaaS
+	flag.IntVar(&f.ss.Orgs, "orgs", f.ss.Orgs, "saas: seeded orgs (as gsseed -dataset saas)")
+	flag.IntVar(&f.ss.Pool, "pool", f.ss.Pool, "saas: seeded member/invitee users")
 	flag.DurationVar(&f.agentWait, "agent-wait", 120*time.Second, "agent_runs: how long to wait for created runs to finish after the load")
 	flag.StringVar(&f.out, "out", "", "write JSON here (default stdout)")
 	flag.StringVar(&f.statePath, "state", "gsload-state.json", "save revision/cursor state carried between runs")
@@ -143,6 +152,7 @@ func main() {
 		}
 		fmt.Println("ws             §13 空闲/活跃长连接 (WebSocket, realtime module)")
 		fmt.Println("idlehttp       idle HTTP/1.1 keep-alive connections")
+		fmt.Println("maas_streams   -conns concurrent long MaaS streams (bench-long via gsupstream); server RSS")
 		return
 	}
 	var out any
@@ -151,6 +161,8 @@ func main() {
 		out = runWS(f)
 	case "idlehttp":
 		out = runIdleHTTP(f)
+	case "maas_streams":
+		out = runMaasStreams(f)
 	default:
 		sc, ok := findScenario(f.scenario)
 		if !ok {
@@ -159,6 +171,9 @@ func main() {
 		c := newClient(f)
 		defer saveState(f.statePath, c.state)
 		c.prefetchETags(sc)
+		if p := prepare[sc.name]; p != nil {
+			p(c)
+		}
 		rate := f.rate
 		if rate == 0 {
 			rate = sc.budget.TargetRPS
@@ -210,6 +225,7 @@ func newClient(f flags) *client {
 		hc:    &http.Client{Transport: newTransport(), Timeout: 15 * time.Second}}
 	c.state = &revState{Revs: map[string]int64{}}
 	c.gen = &genState{sz: f.gs, created: map[string]bool{}}
+	c.kits = &kitState{maasTenants: f.maasTenants, ss: f.ss}
 	if b, err := os.ReadFile(f.statePath); err == nil {
 		if err := json.Unmarshal(b, c.state); err != nil {
 			log.Fatalf("state %s: %v", f.statePath, err)
@@ -217,6 +233,7 @@ func newClient(f flags) *client {
 	}
 	c.saveCur.Store(c.state.Save)
 	c.econCur.Store(c.state.Econ)
+	c.kits.invCur.Store(c.state.Invite)
 	c.state.Save, c.state.Econ = 0, 0
 	stateOwner = c
 	return c
@@ -226,7 +243,7 @@ var stateOwner *client
 
 func saveState(path string, s *revState) {
 	if stateOwner != nil {
-		s.Save, s.Econ = stateOwner.saveCur.Load(), stateOwner.econCur.Load()
+		s.Save, s.Econ, s.Invite = stateOwner.saveCur.Load(), stateOwner.econCur.Load(), stateOwner.kits.invCur.Load()
 	}
 	s.mu.Lock()
 	b, err := json.Marshal(s)

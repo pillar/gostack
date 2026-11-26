@@ -117,6 +117,7 @@ done
 |---|---|
 | 工具链（gsseed/gsload/fsyncprobe/driver bench） | 已实现，已在本机运行 |
 | 本机趋势数据 | 见 `docs/BENCHMARK_REPORT.md`（local, not acceptance） |
+| MaaS / SaaS 套件（`gsupstream` 假上游、续费吞吐，见 BENCHMARK_REPORT §10） | 工具已实现、本机冒烟通过；**Linux cgroup 与目标机结果均待测** |
 | 通用（非游戏）场景（core/WebKit/AgentKit/SaaS 混合） | 工具已实现、本机冒烟通过；**Linux cgroup 与目标机结果均待测** |
 | 1C1G Linux 目标机、独立压测机 | **未运行，全部预算未验证** |
 | 24 h 稳定性、30 min 空闲长连接 | **未运行**（本机只做了 2 min 保持） |

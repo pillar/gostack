@@ -80,7 +80,8 @@ type client struct {
 	saveCur atomic.Int64
 	econCur atomic.Int64
 
-	gen *genState // general (non-game) scenarios
+	gen  *genState // general (non-game) scenarios
+	kits *kitState // maas / saas scenarios
 
 	mu      sync.Mutex
 	claims  []claimRec // recent successful claims for replay checks
@@ -99,6 +100,8 @@ type revState struct {
 	Revs map[string]int64 `json:"revs"`
 	Save int64            `json:"save_cursor"`
 	Econ int64            `json:"econ_cursor"`
+	// Invite is the next SaaS invite sequence number (benchdata.SaaSSize.Invitee).
+	Invite int64 `json:"saas_invite_cursor"`
 }
 
 func (s *revState) get(slot string, p int) int64 {
@@ -281,6 +284,9 @@ func (c *client) run(ctx context.Context, op string, r *rand.Rand) outcome {
 		st, b, _, err = c.do(ctx, "POST", c.url("/events/batch"), rp, []byte(sb.String()), nil)
 	default:
 		if o, ok := c.runGeneral(ctx, op, r); ok {
+			return o
+		}
+		if o, ok := c.runKits(ctx, op, r); ok {
 			return o
 		}
 		panic("unknown op " + op)

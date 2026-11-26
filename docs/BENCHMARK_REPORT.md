@@ -169,6 +169,53 @@ macOS 的 `fsync(2)` 不刷新磁盘写缓存，所以**本机所有 FULL 写场
 - **运行**：`SUITE=general benchmarks/scripts/run_linux_cgroup.sh`（服务端 cgroup 1C1G 近似，非交互，退出时停止服务单元；目录需含 `gsapp` 与 `bench-general.yaml`）；本机 `SUITE=general benchmarks/scripts/run_local.sh`。两个脚本默认 `SUITE=all`（先游戏后通用）。`gsreport` 会输出通用场景行、`core_login`/`agent_runs` 饱和行和 AgentKit 端到端表。
 - **局限**：所有通用场景共用一个启用 web+agent 的服务进程（核心场景运行时 kit 空闲，但 2 个队列 worker 仍在轮询）；登录饱和点取决于 CPU 型号与 Argon2id 参数，必须在目标 CPU 上测；agent 端到端从服务端时间戳计算，不含客户端轮询；Linux 结果尚未产生，§8 的结论不覆盖这些场景。
 
+## 10. MaaS 与 SaaS 套件（仅方法；**Linux cgroup 结果待测**）
+
+本节只描述方法，**尚无 Linux 数据**；本机冒烟只证明工具可运行，不作为结果提交。两个套件的服务端都是 `cmd/example`，配置分别为 `benchmarks/config/bench-maas.yaml`（`kits: [maas]`）和 `bench-saas.yaml`（`kits: [saas]`），均为 `synchronous: FULL`、队列 2 个 worker。
+
+**MaaS**
+
+- **假上游** `benchmarks/cmd/gsupstream`：OpenAI 兼容，不属于被测系统。非流式响应在 `-latency`（默认 50 ms）后返回固定 1 KiB 内容和 usage（50/200 token）；流式响应按 `-chunks × -chunk-interval`（默认 20 × 50 ms）推送，然后按网关要求附带 usage chunk 和 `[DONE]`。上游模型 `long` 用于长流（默认 600 × 100 ms = 60 s）。Linux 运行时它有自己的 systemd 单元，不在服务端 cgroup 内（`UPSTREAM_CPU_QUOTA`，默认 100%），但与压测客户端共用宿主机其余 CPU，这一 CPU 竞争会进入测得的延迟。
+- **数据集**（`gsseed -dataset maas`）：10 个租户，每个租户一把只有 `maas` scope 的 key 和一个预付的 `maas-USD` 账户。价格设为每次请求约 1 个最小货币单位，余额不会耗尽。
+- **与生产配置的偏差**：调高 `maas.rate_per_minute`（1e6，校验上限）、`max_concurrent_per_tenant`（1000）和 `http.max_concurrent`（1024），使限流和并发上限不参与测量。
+- **测量口径**：网关开销 = 客户端修正延迟 − 上游配置时间。上游实际耗时会略长于配置值（定时器误差），这部分会计入开销，因此结果偏保守。
+- **运行后核对**（`gsseed -dataset maas -verify`，停服后执行）：billing 全租户对账 0 差异；没有 `pending`/`reconciling` 用量行；没有 `billing_state` 为 reserved/uncertain/error 的行；每个租户已结算用量的 `cost` 之和等于该租户 `maas-USD` 的 settle 账本合计；没有处于 reserved/reconciling 的预留。
+
+| 场景 | 端点组合 | 速率 | 预算 | 预算来源 |
+|---|---|---|---|---|
+| maas_models | `GET /v1/models`（key 校验 + 内存目录） | 500 RPS | P99 ≤50 ms | PRD §13 索引点查 |
+| maas_chat | 非流式 chat：预留、用量行、结算、收尾，共 4 次 FULL 提交 | 50 RPS | P99 ≤ 上游 50 ms + 50 ms | 候选，非 PRD（网关开销 P99 ≤50 ms） |
+| maas_stream | 流式 chat，20 × 50 ms，读到 `[DONE]`；延迟按整条流计 | 20 RPS | P99 ≤ 上游 1000 ms + 50 ms | 候选，非 PRD |
+| maas_streams | 200 条并发长流（每秒新开 50 条，每条 60 s），全部须以 `[DONE]` 结束 | 200 条并发 | 0 错误，服务端 RSS 峰值 ≤256 MiB | RSS 数值借用 PRD §13"稳态应用 RSS ≤256 MiB"，用于该负载属候选判定 |
+
+**SaaS**
+
+- **数据集**（`gsseed -dataset saas`，固定种子）：
+  - 5000 个 webauth 用户，每人一个预置会话。
+  - 1000 个组织：用户 i 为 owner，另外 4 名成员经 `CreateInvite`/`AcceptInvite` 加入；订阅 `pro`，余额充足。
+  - 另有 2000 个组织订阅 `bench-renew`。订阅时 Kit 的时钟设为一个月零一天前，因此服务启动时它们的续费任务已经到期。
+- **测量口径**：组织 id 是随机生成的，gsload 启动时用各 owner 的会话调用 `GET /v1/orgs` 解析。邀请序号保存在 `-state` 文件中，跨进程不会重复邀请同一用户。
+- **运行后核对**（`gsseed -dataset saas -verify`）：billing 对账 0 差异；每个订阅的扣款行恰好是 `saas-sub:<id>:1..period_n` 各一条；2000 个续费订阅都只续费一次，续费扣款行数等于续费数；没有到期未续的订阅；每个组织至少一名 owner；没有 dead 任务。
+
+| 场景 | 端点组合 | 速率 | 预算 | 预算来源 |
+|---|---|---|---|---|
+| saas_reads | 会话读：entitlements 40 / members 30 / subscription 30 | 500 RPS | P99 ≤50 ms | PRD §13 索引点查 |
+| saas_writes | 50% 邀请创建 + 接受（2 请求、2 次 FULL 提交）/ 50% 成员角色变更 | 50 操作/s | P99 ≤150 ms | PRD §13 FULL 同步写的 P99 限值；速率为候选 |
+| saas_renewals | 服务启动后由 jobs worker 续费 2000 个到期订阅；`gsseed -wait-renewals` 只读等待，按续费扣款的账本时间戳（首条到末条）计算续费/s | — | 全部完成且不少于 50 次/s | 候选，非 PRD |
+
+**运行**
+
+- Linux：`SUITE=maas|saas benchmarks/scripts/run_linux_cgroup.sh`（`SUITE=all` 依次运行全部套件）。
+- 本机：`SUITE=maas|saas benchmarks/scripts/run_local.sh`。
+- `gsreport` 会输出这些场景的行，另加 MaaS 网关开销表、并发长流表和续费吞吐表。
+
+**局限**
+
+- 假上游与压测客户端同机。
+- 续费吞吐测量包含服务启动后第一个轮询间隔，且只覆盖余额充足的路径（不覆盖 `past_due` 重试）。
+- 并发长流只观察 200 条，没有搜索上限。
+- MaaS 只覆盖 chat；embeddings、断连计费路径、上游故障路径未压测。
+
 ## 6. 复现
 
 ```sh
