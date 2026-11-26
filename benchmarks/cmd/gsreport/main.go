@@ -101,7 +101,49 @@ func kinds(m map[string]int64) string {
 var order = []string{"memory", "config_player", "pointread", "mixed9010", "fullwrite", "board", "save8k", "economy", "gamemix",
 	// general (non-game) suite
 	"core_apikey_read", "core_session_me", "core_billing_full", "core_login", "web_public_page", "web_public_304",
-	"web_sitemap", "web_editor_write", "web_order_pay", "agent_runs", "saas_mix"}
+	"web_sitemap", "web_editor_write", "web_order_pay", "agent_runs", "saas_mix",
+	// kit suites
+	"maas_models", "maas_chat", "maas_stream", "saas_reads", "saas_writes"}
+
+type maasExtra struct {
+	Extra struct {
+		Maas *struct {
+			Upstream float64            `json:"upstream_configured_ms"`
+			Overhead map[string]float64 `json:"overhead_ms"`
+			Budget   string             `json:"overhead_budget"`
+		} `json:"maas"`
+	} `json:"extra"`
+}
+
+type streamsRes struct {
+	Target    int              `json:"target_streams"`
+	Completed int64            `json:"completed_ok"`
+	MaxOpen   int64            `json:"max_open"`
+	Errors    map[string]int64 `json:"errors"`
+	Duration  summary          `json:"stream_duration"`
+	Upstream  float64          `json:"upstream_configured_ms"`
+	Server    *server          `json:"server"`
+	Budget    string           `json:"budget"`
+	Pass      bool             `json:"pass_local"`
+	Fail      []string         `json:"fail_reasons"`
+}
+
+type renewRes struct {
+	Due     int     `json:"renewals_due"`
+	Renewed int     `json:"renewed"`
+	Debits  int64   `json:"renewal_debits"`
+	Span    float64 `json:"first_to_last_s"`
+	Rate    float64 `json:"renewals_per_s"`
+	Budget  string  `json:"budget"`
+	Pass    bool    `json:"pass_local"`
+}
+
+func verdict(pass bool, fail []string) string {
+	if pass {
+		return "通过"
+	}
+	return "未通过: " + strings.Join(fail, "; ")
+}
 
 type agentExtra struct {
 	Extra struct {
@@ -185,6 +227,46 @@ func main() {
 		fmt.Println("|---|---|---|---|---|---|---|")
 		fmt.Printf("| %d | %d | %d / %d / %d | %v (%.1f s) | %.0f / %.0f / %.0f / %.0f | %s | %.1f |\n", a.Created, a.Steady, a.Lost, a.NotOK, a.Dup,
 			a.Drained, a.DrainS, a.E2E.P50, a.P95, a.E2E.P99, a.E2E.Max, a.Budget, a.RunsPerS)
+	}
+	var hdr bool
+	for _, n := range []string{"maas_chat", "maas_stream"} {
+		var mx maasExtra
+		if !load(filepath.Join(dir, "target_"+n+".json"), &mx) || mx.Extra.Maas == nil {
+			continue
+		}
+		if !hdr {
+			hdr = true
+			fmt.Println()
+			fmt.Println("### MaaS 网关开销（客户端修正延迟 − 假上游配置时间）")
+			fmt.Println()
+			fmt.Println("| 场景 | 上游配置 ms | 开销 P50 / P95 / P99 / max ms | 预算 |")
+			fmt.Println("|---|---|---|---|")
+		}
+		m := mx.Extra.Maas
+		fmt.Printf("| %s | %.0f | %.1f / %.1f / %.1f / %.1f | %s |\n", n, m.Upstream, m.Overhead["p50"], m.Overhead["p95"], m.Overhead["p99"], m.Overhead["max"], m.Budget)
+	}
+	var sr streamsRes
+	if load(filepath.Join(dir, "streams_maas.json"), &sr) {
+		srv := "-"
+		if sr.Server != nil {
+			srv = fmt.Sprintf("%s / %.0f%%", mib(sr.Server.RSSMax), sr.Server.CPUUtil*100)
+		}
+		fmt.Println()
+		fmt.Println("### MaaS 并发长流")
+		fmt.Println()
+		fmt.Println("| 目标流 | 完成 | 最大同时 | 错误 | 时长 P50 / P99 ms（上游配置） | 服务端 RSS 峰值 MiB / CPU | 判定 |")
+		fmt.Println("|---|---|---|---|---|---|---|")
+		fmt.Printf("| %d | %d | %d | %s | %.0f / %.0f (%.0f) | %s | %s |\n", sr.Target, sr.Completed, sr.MaxOpen, kinds(sr.Errors),
+			sr.Duration.P50, sr.Duration.P99, sr.Upstream, srv, verdict(sr.Pass, sr.Fail))
+	}
+	var rr renewRes
+	if load(filepath.Join(dir, "renewals_saas.json"), &rr) {
+		fmt.Println()
+		fmt.Println("### SaaS 续费吞吐（启动时到期的订阅，按续费扣款的账本时间戳）")
+		fmt.Println()
+		fmt.Println("| 到期 | 已续费 | 续费扣款行 | 首末间隔 s | 续费/s | 预算 | 判定 |")
+		fmt.Println("|---|---|---|---|---|---|---|")
+		fmt.Printf("| %d | %d | %d | %.2f | %.0f | %s | %s |\n", rr.Due, rr.Renewed, rr.Debits, rr.Span, rr.Rate, rr.Budget, verdict(rr.Pass, nil))
 	}
 	fmt.Println()
 	fmt.Println("### 长连接")

@@ -6,17 +6,23 @@
 # Run as root from the directory holding example, gsapp, gsseed, gsload, fsyncprobe,
 # bench.yaml and bench-general.yaml (cross-compiled linux binaries); results land in ./out.
 #
-#   SUITE=game|general|all (default all)
+#   SUITE=game|general|maas|saas|all (default all = every suite in this order)
 #     game:    GameKit dataset (100k players), PRD §13/§23 game scenarios, long connections,
 #              economy verify + game reconcile (server: example, bench.yaml)
 #     general: non-game dataset (gsseed -dataset general), core billing/webauth, WebKit, AgentKit
 #              and SaaS-mix scenarios, login + agent saturation, gsseed -dataset general -verify
 #              (server: gsapp, bench-general.yaml)
-# Non-interactive; the server unit is stopped on exit (trap).
+#     maas:    MaaS gateway (server: example, bench-maas.yaml) against the fake upstream gsupstream,
+#              which runs in its own unit OUTSIDE the server cgroup (UPSTREAM_CPU_QUOTA, default 100%;
+#              it shares the host CPUs with the load generator); 200 concurrent long streams; verify
+#     saas:    SaaSKit (server: example, bench-saas.yaml): renewal throughput of 2000 subscriptions
+#              due at start, session reads and writes; verify
+# Also needs gsupstream, bench-maas.yaml and bench-saas.yaml for those suites.
+# Non-interactive; the server and upstream units are stopped on exit (trap).
 set -euo pipefail
 B=${BENCH_DIR:-/var/lib/gsbench}
 SUITE=${SUITE:-all}
-case "$SUITE" in game|general|all) ;; *) echo "SUITE must be game, general or all" >&2; exit 2;; esac
+case "$SUITE" in game|general|maas|saas|all) ;; *) echo "SUITE must be game, general, maas, saas or all" >&2; exit 2;; esac
 want() { [[ "$SUITE" == all || "$SUITE" == "$1" ]]; }
 OUT=$B/out
 cd "$B"
@@ -45,7 +51,11 @@ stop_server() {
   systemctl stop gsbench-srv 2>/dev/null || true
   systemctl reset-failed gsbench-srv 2>/dev/null || true
 }
-trap stop_server EXIT
+stop_upstream() {
+  systemctl stop gsbench-upstream 2>/dev/null || true
+  systemctl reset-failed gsbench-upstream 2>/dev/null || true
+}
+trap 'stop_server; stop_upstream' EXIT
 L() { systemd-run --quiet --scope -p CPUQuota=${CLIENT_CPU_QUOTA:-100%} "$B/gsload" -url http://127.0.0.1:18080 -players 100000 -pid "$PID" -state "$B/gsload-state.json" "$@"; }
 
 if want game; then
@@ -105,6 +115,51 @@ if want general; then
   systemd-run --quiet --wait --pipe --collect --unit gsbench-verify-general -p CPUQuota=100% -p MemoryMax=1G \
     --working-directory="$B" "$B/gsseed" -config bench-general.yaml -dataset general -verify > "$OUT/verify_general.json" || log "general verify reported problems"
   du -b data-general/* > "$OUT/data_general_after_run.txt"
+fi
+
+if want maas; then
+  log "maas: seed"
+  rm -rf data-maas
+  systemd-run --quiet --wait --pipe --collect --unit gsbench-seed-maas -p CPUQuota=100% -p MemoryMax=1G \
+    --working-directory="$B" "$B/gsseed" -config bench-maas.yaml -dataset maas > "$OUT/seed_maas.json"
+  # Fake upstream: not part of the system under test, own unit outside the server cgroup.
+  systemd-run --quiet --unit gsbench-upstream -p CPUQuota=${UPSTREAM_CPU_QUOTA:-100%} -p LimitNOFILE=65536 \
+    --working-directory="$B" "$B/gsupstream" -listen 127.0.0.1:18091
+  for _ in $(seq 50); do curl -fs http://127.0.0.1:18091/healthz >/dev/null 2>&1 && break; sleep 0.2; done
+  start_server maas "$B/example" bench-maas.yaml
+  for s in maas_models maas_chat maas_stream; do
+    log "scenario $s"
+    L -scenario "$s" -warmup 15s -duration 60s -out "$OUT/target_$s.json" || log "scenario $s failed"
+    hostinfo "after $s"
+  done
+  log "maas: 200 concurrent long streams (600 x 100ms)"
+  L -scenario maas_streams -conns 200 -conn-rate 50 -out "$OUT/streams_maas.json" || log "maas streams failed"
+  hostinfo "after maas streams"
+  stop_server
+  stop_upstream
+  log "maas: verify (billing reconcile, usage rows final, usage cost == settled)"
+  systemd-run --quiet --wait --pipe --collect --unit gsbench-verify-maas -p CPUQuota=100% -p MemoryMax=1G \
+    --working-directory="$B" "$B/gsseed" -config bench-maas.yaml -dataset maas -verify > "$OUT/verify_maas.json" || log "maas verify reported problems"
+fi
+
+if want saas; then
+  log "saas: seed (2000 renewals due at start)"
+  rm -rf data-saas
+  systemd-run --quiet --wait --pipe --collect --unit gsbench-seed-saas -p CPUQuota=100% -p MemoryMax=1G \
+    --working-directory="$B" "$B/gsseed" -config bench-saas.yaml -dataset saas > "$OUT/seed_saas.json"
+  start_server saas "$B/example" bench-saas.yaml
+  log "saas: renewal throughput (read-only watcher, client scope)"
+  systemd-run --quiet --scope -p CPUQuota=${CLIENT_CPU_QUOTA:-100%} --working-directory="$B" \
+    "$B/gsseed" -config bench-saas.yaml -dataset saas -wait-renewals -wait-timeout 10m > "$OUT/renewals_saas.json" || log "renewals incomplete"
+  for s in saas_reads saas_writes; do
+    log "scenario $s"
+    L -scenario "$s" -warmup 15s -duration 60s -out "$OUT/target_$s.json" || log "scenario $s failed"
+    hostinfo "after $s"
+  done
+  stop_server
+  log "saas: verify (reconcile, one debit per period, none due)"
+  systemd-run --quiet --wait --pipe --collect --unit gsbench-verify-saas -p CPUQuota=100% -p MemoryMax=1G \
+    --working-directory="$B" "$B/gsseed" -config bench-saas.yaml -dataset saas -verify > "$OUT/verify_saas.json" || log "saas verify reported problems"
 fi
 hostinfo after
 log "done"

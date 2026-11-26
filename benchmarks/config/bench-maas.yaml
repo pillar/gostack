@@ -1,0 +1,72 @@
+# Benchmark server configuration of the MaaS suite (kits: [maas]). Server
+# binary: cmd/example. Upstream: benchmarks/cmd/gsupstream on 127.0.0.1:18091
+# (a fake, run outside the server's cgroup). Relative paths resolve against
+# this file's directory.
+# Deviations from a production config, and why:
+#   - maas.rate_per_minute and maas.max_concurrent_per_tenant are raised: the
+#     load generator uses 10 tenants and offers hundreds of requests per second
+#     and 200 concurrent long streams; the limiters are not what is measured.
+#   - http.max_concurrent is raised to 1024 so 200 long streams plus the
+#     open-loop request load are not shed by the global in-flight cap.
+#   - Prices are tiny (1 minor unit per request) so balances never run out.
+profile: lite
+environment: production
+http:
+  listen: 127.0.0.1:18080
+  internal_listen: 127.0.0.1:19090
+  max_body_bytes: 1048576
+  request_timeout: 10s
+  max_concurrent: 1024
+database:
+  driver: sqlite
+  path: data-maas/app.db
+  analytics_path: data-maas/analytics.db
+  read_connections: 2
+  write_connections: 1
+  synchronous: FULL
+  busy_timeout: 5s
+cache:
+  driver: memory
+  max_bytes: 33554432
+queue:
+  driver: sqlite
+  workers: 2
+backup:
+  enabled: false
+  driver: litestream
+log:
+  level: info
+  format: json
+kits: [maas]
+billing:
+  enabled: true
+maas:
+  rate_per_minute: 1000000
+  max_concurrent_per_tenant: 1000
+  upstream_timeout: 2m
+  reservation_ttl: 15m
+  models:
+    - id: bench-chat
+      base_url: http://127.0.0.1:18091/v1
+      upstream_model: fixed
+      currency: USD
+      input_price_per_mtok: 50
+      output_price_per_mtok: 150
+      default_max_output_tokens: 256
+      max_output_tokens: 4096
+    - id: bench-stream
+      base_url: http://127.0.0.1:18091/v1
+      upstream_model: fixed
+      currency: USD
+      input_price_per_mtok: 50
+      output_price_per_mtok: 150
+      default_max_output_tokens: 256
+      max_output_tokens: 4096
+    - id: bench-long
+      base_url: http://127.0.0.1:18091/v1
+      upstream_model: long
+      currency: USD
+      input_price_per_mtok: 50
+      output_price_per_mtok: 150
+      default_max_output_tokens: 256
+      max_output_tokens: 4096
