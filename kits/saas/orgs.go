@@ -249,7 +249,10 @@ func (k *Kit) SetRole(ctx context.Context, user, org, target, role string) (Memb
 			WHERE m.org_id=? AND m.user_id=?`, org, target).Scan(&m.CreatedAt, &m.Email); err != nil {
 			return err
 		}
-		return audit(ctx, tx, org, userActor(user), "member.role_changed", target, map[string]any{"from": cur, "to": role}, now)
+		if err := audit(ctx, tx, org, userActor(user), "member.role_changed", target, map[string]any{"from": cur, "to": role}, now); err != nil {
+			return err
+		}
+		return revokeInvitesBeyond(ctx, tx, org, target, role, userActor(user), now)
 	})
 	return m, err
 }
@@ -293,12 +296,57 @@ func (k *Kit) RemoveMember(ctx context.Context, user, org, target string) error 
 		if _, err := tx.ExecContext(ctx, `DELETE FROM saas_memberships WHERE org_id=? AND user_id=?`, org, target); err != nil {
 			return err
 		}
+		if err := revokeInvitesBeyond(ctx, tx, org, target, "", userActor(user), now); err != nil {
+			return err
+		}
 		action := "member.removed"
 		if target == user {
 			action = "member.left"
 		}
 		return audit(ctx, tx, org, userActor(user), action, target, map[string]any{"role": cur}, now)
 	})
+}
+
+// mayGrant reports whether a member with role can create or keep an invite
+// for invited (admin+ for member/admin invites, owner for owner invites).
+func mayGrant(role, invited string) bool {
+	if invited == RoleOwner {
+		return role == RoleOwner
+	}
+	return rank(role) >= rank(RoleAdmin)
+}
+
+// revokeInvitesBeyond revokes the pending invites created by creator that
+// their new role (""= removed) can no longer grant, and audits each.
+func revokeInvitesBeyond(ctx context.Context, tx *sql.Tx, org, creator, role, actor string, now int64) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id, role FROM saas_invites WHERE org_id=? AND created_by=? AND accepted_at IS NULL AND revoked_at IS NULL ORDER BY id`, org, creator)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id, invited string
+		if err := rows.Scan(&id, &invited); err != nil {
+			rows.Close()
+			return err
+		}
+		if !mayGrant(role, invited) {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `UPDATE saas_invites SET revoked_at=? WHERE id=?`, now, id); err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, org, actor, "invite.revoked", id, map[string]any{"reason": "creator_role_changed", "creator": creator}, now); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 const inviteCols = `id,org_id,email,role,expires_at,accepted_at,accepted_by,revoked_at,created_by,created_at`
@@ -452,6 +500,13 @@ func (k *Kit) AcceptInvite(ctx context.Context, user, email, token string) (Org,
 			return err
 		} else if r != "" {
 			return httpx.Conflict("already_member", "already a member of this organization")
+		}
+		// The inviter must still be able to grant the role (invites of
+		// demoted/removed members are revoked, this also covers older rows).
+		if r, err := memberRole(ctx, tx, v.OrgID, v.CreatedBy); err != nil {
+			return err
+		} else if !mayGrant(r, v.Role) {
+			return httpx.Conflict("invite_revoked", "invite is no longer valid: its creator can no longer grant this role")
 		}
 		if err := touchOrg(ctx, tx, v.OrgID, now); err != nil {
 			return err

@@ -185,10 +185,21 @@ type renewJob struct {
 	Retries int64  `json:"r"`
 }
 
-func (k *Kit) enqueueRenew(ctx context.Context, tx *sql.Tx, org, sub string, n, retries, at int64) error {
+// renewKeyPrefix is the dedupe key prefix of every renewal job of sub (the
+// sweep uses it to find live jobs).
+func renewKeyPrefix(sub string) string { return "renew:" + sub + ":" }
+
+// enqueueRenew schedules a renewal attempt for period n / retry counter. tag
+// distinguishes a re-schedule of the same (n, retries) (shortened trial,
+// sweep) from the original job.
+func (k *Kit) enqueueRenew(ctx context.Context, tx *sql.Tx, org, sub string, n, retries, at int64, tag string) error {
 	b, _ := json.Marshal(renewJob{Sub: sub, N: n, Retries: retries})
+	key := fmt.Sprintf("%s%d:%d", renewKeyPrefix(sub), n, retries)
+	if tag != "" {
+		key += ":" + tag
+	}
 	_, err := k.Jobs.Enqueue(ctx, tx, jobs.Job{TenantID: org, Type: JobRenew, Payload: b, RunAt: time.UnixMilli(at),
-		MaxAttempts: renewMaxAttempts, DedupeKey: fmt.Sprintf("renew:%s:%d:%d", sub, n, retries)})
+		MaxAttempts: renewMaxAttempts, DedupeKey: key})
 	return err
 }
 
@@ -250,7 +261,7 @@ func (k *Kit) Subscribe(ctx context.Context, user, org, planID string) (Subscrip
 			VALUES(?,?,?,?,?,?,0,?,?,?,?,?)`, id, org, p.ID, state, n, now, now, end, trialEnd, now, now); err != nil {
 			return err
 		}
-		if err := k.enqueueRenew(ctx, tx, org, id, n, 0, end); err != nil {
+		if err := k.enqueueRenew(ctx, tx, org, id, n, 0, end, ""); err != nil {
 			return err
 		}
 		return audit(ctx, tx, org, userActor(user), "subscription.created", id, map[string]any{"plan": p.ID, "state": state, "amount": chargedAmount(state, p)}, now)
@@ -269,8 +280,11 @@ func chargedAmount(state string, p config.SaaSPlan) int64 {
 }
 
 // ChangePlan switches the current subscription to another plan at once
-// (admin or owner). While trialing, the plan changes and the trial continues.
-// Otherwise a new period starts now and the new plan's full price is charged
+// (admin or owner). While trialing and the new plan has a trial, the trial
+// continues with end = min(current trial end, trial start + new trial_days)
+// and nothing is charged. Otherwise (including a trial switching to a plan
+// without trial, or whose trial would already be over) the trial ends, a new
+// period starts now and the new plan's full price is charged
 // (no proration: unused time of the old period is not credited). 409
 // insufficient_funds leaves the subscription unchanged.
 func (k *Kit) ChangePlan(ctx context.Context, user, org, planID string) (Subscription, error) {
@@ -305,12 +319,26 @@ func (k *Kit) ChangePlan(ctx context.Context, user, org, planID string) (Subscri
 			return httpx.Conflict("same_plan", "subscription is already on this plan")
 		}
 		detail := map[string]any{"from": s.PlanID, "to": p.ID}
-		if s.State == StateTrialing {
-			if _, err := tx.ExecContext(ctx, `UPDATE saas_subscriptions SET plan_id=?, version=version+1, updated_at=? WHERE id=?`, p.ID, now, s.ID); err != nil {
-				return err
+		if s.State == StateTrialing && p.TrialDays > 0 {
+			// The trial continues on the new plan, but never longer than the
+			// new plan's own trial (counted from the trial start).
+			end := min(s.PeriodEnd, s.PeriodStart+int64(p.TrialDays)*int64(24*time.Hour/time.Millisecond))
+			if end > now {
+				if _, err := tx.ExecContext(ctx, `UPDATE saas_subscriptions SET plan_id=?, period_end=?, trial_end=?, version=version+1, updated_at=? WHERE id=?`,
+					p.ID, end, end, now, s.ID); err != nil {
+					return err
+				}
+				if end != s.PeriodEnd {
+					if err := k.enqueueRenew(ctx, tx, org, s.ID, s.PeriodN, s.Retries, end, "t"+strconv.FormatInt(end, 10)); err != nil {
+						return err
+					}
+				}
+				detail["trial_end"] = end
+				return audit(ctx, tx, org, userActor(user), "subscription.plan_changed", s.ID, detail, now)
 			}
-			return audit(ctx, tx, org, userActor(user), "subscription.plan_changed", s.ID, detail, now)
 		}
+		// Not trialing, or the new plan has no (remaining) trial: the trial
+		// ends and the new plan's first period is charged now.
 		n := s.PeriodN + 1
 		ok, err := k.charge(ctx, tx, org, s.ID, n, p)
 		if err != nil {
@@ -325,7 +353,7 @@ func (k *Kit) ChangePlan(ctx context.Context, user, org, planID string) (Subscri
 			p.ID, StateActive, n, now, now, end, now, s.ID); err != nil {
 			return err
 		}
-		if err := k.enqueueRenew(ctx, tx, org, s.ID, n, 0, end); err != nil {
+		if err := k.enqueueRenew(ctx, tx, org, s.ID, n, 0, end, ""); err != nil {
 			return err
 		}
 		detail["amount"] = p.Price
@@ -440,7 +468,10 @@ func (k *Kit) handleRenew(ctx context.Context, c *jobs.Claimed) error {
 		}
 		if paid {
 			anchor, cycle := s.anchor, s.cycle+1
-			if s.State == StateTrialing {
+			if s.PeriodN == 0 {
+				// First paid period after a trial (also when it was paid late,
+				// from past_due): it starts at the trial end and is exactly one
+				// plan period long.
 				anchor, cycle = s.PeriodEnd, 0
 			}
 			start, end := s.PeriodEnd, addPeriods(anchor, p.Period, cycle+1)
@@ -448,7 +479,7 @@ func (k *Kit) handleRenew(ctx context.Context, c *jobs.Claimed) error {
 				past_due_since=NULL, retries=0, version=version+1, updated_at=? WHERE id=?`, StateActive, n, anchor, cycle, start, end, now, s.ID); err != nil {
 				return err
 			}
-			if err := k.enqueueRenew(ctx, tx, s.OrgID, s.ID, n, 0, end); err != nil {
+			if err := k.enqueueRenew(ctx, tx, s.OrgID, s.ID, n, 0, end, ""); err != nil {
 				return err
 			}
 			return audit(ctx, tx, s.OrgID, "system", "subscription.renewed", s.ID, map[string]any{"plan": p.ID, "period_n": n, "amount": p.Price}, now)
@@ -465,11 +496,65 @@ func (k *Kit) handleRenew(ctx context.Context, c *jobs.Claimed) error {
 			version=version+1, updated_at=? WHERE id=?`, StatePastDue, s.PeriodEnd, now, s.ID); err != nil {
 			return err
 		}
-		if err := k.enqueueRenew(ctx, tx, s.OrgID, s.ID, s.PeriodN, s.Retries+1, next); err != nil {
+		if err := k.enqueueRenew(ctx, tx, s.OrgID, s.ID, s.PeriodN, s.Retries+1, next, ""); err != nil {
 			return err
 		}
 		return audit(ctx, tx, s.OrgID, "system", "subscription.payment_failed", s.ID, map[string]any{"period_n": n, "amount": p.Price, "next_retry_at": next}, now)
 	})
+}
+
+// sweepBatch bounds the subscriptions one Maintain pass reschedules.
+const sweepBatch = 100
+
+// Maintain re-enqueues renewal jobs that were lost: every non-canceled
+// subscription always has a live (pending/retry_wait/running) renewal job, so
+// one that is due (period_end passed) without such a job had its job end dead
+// (e.g. 20 failed attempts during a database outage). The new job runs now
+// with the subscription's current period/retry counter (a stale or repeated
+// run charges nothing); its dedupe key counts the sub's dead renewal jobs, so
+// passes are idempotent until that job dies too. At most sweepBatch per pass.
+func (k *Kit) Maintain(ctx context.Context) error {
+	now := k.now().UnixMilli()
+	rows, err := k.DB.Read.QueryContext(ctx, `SELECT s.id, s.org_id, s.period_n, s.retries FROM saas_subscriptions s
+		WHERE s.state<>? AND s.period_end<=?
+		AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.tenant_id=s.org_id AND j.type=? AND j.status IN ('pending','retry_wait','running')
+			AND substr(j.dedupe_key, 1, length(s.id)+7)='renew:' || s.id || ':')
+		ORDER BY s.period_end, s.id LIMIT ?`, StateCanceled, now, JobRenew, sweepBatch)
+	if err != nil {
+		return err
+	}
+	type due struct {
+		id, org    string
+		n, retries int64
+	}
+	var list []due
+	for rows.Next() {
+		var d due
+		if err := rows.Scan(&d.id, &d.org, &d.n, &d.retries); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, d)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, d := range list {
+		err := k.DB.WriteTx(ctx, func(tx *sql.Tx) error {
+			var dead int64
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE tenant_id=? AND type=? AND status='dead'
+				AND substr(dedupe_key, 1, ?)=?`, d.org, JobRenew, len(renewKeyPrefix(d.id)), renewKeyPrefix(d.id)).Scan(&dead); err != nil {
+				return err
+			}
+			k.log().Warn("saas: renewal job lost; rescheduling", "subscription", d.id, "period_n", d.n, "dead_jobs", dead)
+			return k.enqueueRenew(ctx, tx, d.org, d.id, d.n, d.retries, now, "sweep"+strconv.FormatInt(dead, 10))
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Entitlements returns the entitlements of the org's current plan: the

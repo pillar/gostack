@@ -46,9 +46,11 @@ func (k *Kit) Routes(mux *http.ServeMux) {
 	h("GET /v1/orgs/{org}/entitlements", k.httpEntitlements)
 	h("GET /v1/orgs/{org}/audit", k.httpAudit)
 	h("GET /v1/orgs/{org}/billing", k.httpBilling)
-	mux.Handle("OPTIONS /v1/orgs/", k.WebAuth.CORS(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	preflight := k.WebAuth.CORS(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
-	})))
+	}))
+	mux.Handle("OPTIONS /v1/orgs", preflight) // without this, the subtree pattern 307-redirects /v1/orgs
+	mux.Handle("OPTIONS /v1/orgs/", preflight)
 }
 
 func (k *Kit) httpCreateOrg(w http.ResponseWriter, r *http.Request, s webauth.Session) error {

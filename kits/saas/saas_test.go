@@ -54,6 +54,7 @@ func testConfig() config.SaaSConfig {
 		{ID: "pro", Name: "Pro", Price: 1000, Currency: "USD", Period: "month", Entitlements: map[string]int64{"seats": 20, "sso": 1}},
 		{ID: "trial", Name: "Trial", Price: 500, Currency: "USD", Period: "month", TrialDays: 14, Entitlements: map[string]int64{"seats": 10}},
 		{ID: "yearly", Name: "Yearly", Price: 10000, Currency: "USD", Period: "year", Entitlements: map[string]int64{"seats": 50}},
+		{ID: "trial7", Name: "Trial 7", Price: 700, Currency: "USD", Period: "month", TrialDays: 7, Entitlements: map[string]int64{"seats": 5}},
 	}
 	return c
 }
@@ -577,28 +578,30 @@ func TestTrialChangeCancelResume(t *testing.T) {
 	if s.State != saas.StateTrialing || s.TrialEnd == nil || s.PeriodN != 0 {
 		t.Fatalf("trial %+v", s)
 	}
-	// Changing plan during a trial keeps the trial and charges nothing.
-	s, err = e.k.ChangePlan(ctx, "admin", org, "pro")
+	// Changing to a plan with a shorter trial keeps trialing, capped at the
+	// new plan's trial length from the trial start; nothing is charged.
+	start := s.PeriodStart
+	s, err = e.k.ChangePlan(ctx, "admin", org, "trial7")
 	must(t, err)
-	if s.State != saas.StateTrialing || s.PlanID != "pro" || e.debits(t, org) != 0 {
+	if s.State != saas.StateTrialing || s.PlanID != "trial7" || e.debits(t, org) != 0 || s.PeriodEnd != start+(7*day).Milliseconds() || *s.TrialEnd != s.PeriodEnd {
 		t.Fatalf("trial change %+v", s)
 	}
-	_, err = e.k.ChangePlan(ctx, "admin", org, "pro")
+	_, err = e.k.ChangePlan(ctx, "admin", org, "trial7")
 	wantCode(t, err, "same_plan")
 	_, err = e.k.TopUp(ctx, org, "USD", 20000, "t1", "")
 	must(t, err)
-	// Trial end: first charge, anchor = trial end.
-	e.clk.Add(14 * day)
+	// Shortened trial end: first charge, anchor = trial end.
+	e.clk.Add(7 * day)
 	e.runJobs(t)
 	s, _ = e.k.Subscription(ctx, "admin", org)
-	if s.State != saas.StateActive || s.PeriodN != 1 || e.balance(t, org) != 19000 || s.PeriodStart != *s.TrialEnd {
+	if s.State != saas.StateActive || s.PeriodN != 1 || e.balance(t, org) != 19300 || s.PeriodStart != *s.TrialEnd {
 		t.Fatalf("after trial %+v balance %d", s, e.balance(t, org))
 	}
 	// Immediate change: full price of the new plan, new period from now.
 	e.clk.Add(5 * day)
 	s, err = e.k.ChangePlan(ctx, "owner", org, "yearly")
 	must(t, err)
-	if s.PlanID != "yearly" || s.PeriodN != 2 || s.PeriodStart != e.clk.Now().UnixMilli() || e.balance(t, org) != 9000 {
+	if s.PlanID != "yearly" || s.PeriodN != 2 || s.PeriodStart != e.clk.Now().UnixMilli() || e.balance(t, org) != 9300 {
 		t.Fatalf("change %+v balance %d", s, e.balance(t, org))
 	}
 	// Insufficient funds for a change leaves it unchanged.
@@ -832,7 +835,7 @@ func TestHTTPFlow(t *testing.T) {
 		t.Fatalf("revoke %d", r.status)
 	}
 	// Plans, subscription, entitlements, billing.
-	if r := bob.do("GET", "/v1/orgs/"+org+"/plans", "", false); len(r.m["plans"].([]any)) != 4 {
+	if r := bob.do("GET", "/v1/orgs/"+org+"/plans", "", false); len(r.m["plans"].([]any)) != 5 {
 		t.Fatalf("plans %v", r.m)
 	}
 	if r := bob.do("GET", "/v1/orgs/"+org+"/subscription", "", false); r.status != 404 {
