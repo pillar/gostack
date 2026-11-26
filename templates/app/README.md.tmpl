@@ -16,6 +16,12 @@ go build -o bin/{{.Name}} .
 {{- if .Web}}
 ./bin/{{.Name}} --config gostack.yaml apikey create --name editor --scope web --tenant default
 {{- end}}
+{{- if .Maas}}
+# Per customer tenant: an operator-held billing key (create + credit maas-USD via /v1/billing/*)
+# and the customer's gateway key (scope maas only; never give customers the billing scope).
+./bin/{{.Name}} --config gostack.yaml apikey create --name operator-billing --scope billing --tenant customer1
+./bin/{{.Name}} --config gostack.yaml apikey create --name customer1 --scope maas --tenant customer1
+{{- end}}
 ./bin/{{.Name}} --config gostack.yaml serve
 ```
 

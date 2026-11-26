@@ -5,10 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/pillar/gostack/core/auth"
 	"github.com/pillar/gostack/core/config"
+	"github.com/pillar/gostack/core/httpx"
+	"github.com/pillar/gostack/core/observability"
 	"github.com/pillar/gostack/kits/agent"
+	"github.com/pillar/gostack/kits/maas"
 	"github.com/pillar/gostack/kits/web"
 	"github.com/pillar/gostack/modules/jobs"
 )
@@ -22,6 +26,12 @@ func (a *App) initKits(cfg config.Config) {
 	if slices.Contains(cfg.Kits, "web") {
 		a.Web = &web.Kit{DB: a.DB, Jobs: a.Jobs, Keys: auth.APIKeys{DB: a.DB}, Billing: a.Mod.Billing, WebAuth: a.WebAuth,
 			Cfg: cfg.Web, Production: cfg.Environment == "production", Log: a.Log}
+	}
+	if slices.Contains(cfg.Kits, "maas") {
+		a.Maas = &maas.Kit{DB: a.DB, Billing: a.Mod.Billing, Keys: auth.APIKeys{DB: a.DB}, Limits: a.Limits,
+			QueryTimeout: cfg.HTTP.RequestTimeout, Log: a.Log}
+		a.Maas.Init(cfg.Maas)
+		a.OnReload(func(_, n config.Config) { a.Maas.SetConfig(n.Maas) })
 	}
 }
 
@@ -55,4 +65,37 @@ func (a *App) kitJobHandlers() map[string]jobs.Handler {
 		}
 	}
 	return out
+}
+
+// maasRoute serves the MaaS paths (maas.OwnsPath) outside the generic chain:
+// model calls and streams are bounded by maas.upstream_timeout and
+// maas.max_request_bytes instead of http.request_timeout/max_body_bytes. They
+// keep request ids, access logs, panic recovery and the in-flight cap.
+func (a *App) maasRoute(main http.Handler) http.Handler {
+	if a.Maas == nil {
+		return main
+	}
+	slack := 30 * time.Second
+	chain := httpx.Chain(observability.CaptureRoute(a.Maas.Handler()),
+		httpx.WithRequestID(),
+		observability.AccessLog(a.Metrics, a.Log),
+		httpx.WithRecover(),
+		a.concurrencyGate,
+		func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				rc := http.NewResponseController(w)
+				dl := time.Now().Add(a.Maas.Config().UpstreamTimeout + slack)
+				_ = rc.SetReadDeadline(dl)
+				_ = rc.SetWriteDeadline(dl)
+				next.ServeHTTP(w, r)
+			})
+		},
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if maas.OwnsPath(r.URL.Path) {
+			chain.ServeHTTP(w, r)
+			return
+		}
+		main.ServeHTTP(w, r)
+	})
 }

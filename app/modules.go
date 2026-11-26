@@ -266,6 +266,9 @@ func (a *App) maintainers() map[string]maintainer {
 	if a.Agent != nil {
 		out["agent"] = a.Agent
 	}
+	if a.Maas != nil {
+		out["maas"] = a.Maas
+	}
 	if m.Billing != nil {
 		out["billing"] = m.Billing
 	}

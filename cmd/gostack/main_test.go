@@ -16,7 +16,7 @@ import (
 // passes configuration validation. (Compiling a generated project needs
 // `go mod tidy`; that is checked manually, see docs/api/agent.md / web.md.)
 func TestInitKits(t *testing.T) {
-	for _, kit := range []string{"", "game", "agent", "web"} {
+	for _, kit := range []string{"", "game", "agent", "web", "maas"} {
 		t.Run("kit="+kit, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "p")
 			args := []string{"demo", "--dir", dir, "--gostack-path", "../.."}
@@ -48,8 +48,8 @@ func TestInitKits(t *testing.T) {
 			if strings.Join(cfg.Kits, ",") != strings.Join(want, ",") {
 				t.Fatalf("kits %v want %v", cfg.Kits, want)
 			}
-			if kit == "web" && !cfg.Billing.Enabled {
-				t.Fatal("web project should enable billing for the order example")
+			if (kit == "web" || kit == "maas") && !cfg.Billing.Enabled {
+				t.Fatal("web and maas projects should enable billing")
 			}
 		})
 	}

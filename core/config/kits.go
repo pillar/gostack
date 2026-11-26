@@ -87,5 +87,6 @@ func (c Config) validateKits() []error {
 			add("production: web.webhook_allow_private_networks enables SSRF to internal addresses; not allowed")
 		}
 	}
+	errs = append(errs, c.validateMaas()...)
 	return errs
 }

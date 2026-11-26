@@ -112,6 +112,30 @@ web:
   webhook_allow_private_networks: false   # SSRF guard; never true in production
 billing:
   enabled: true
+{{else if .Maas}}kits: [maas]
+# MaaS kit (GoStack docs/api/maas.md): OpenAI-compatible gateway, API key scope "maas".
+# Each tenant is charged on its billing account maas-<CURRENCY> (create and
+# credit it with an operator-held API key of scope "billing" for that tenant).
+maas:
+  rate_per_minute: 60          # per API key (hot-reloadable)
+  max_concurrent_per_tenant: 4 # in-flight upstream calls per tenant, per instance
+  max_request_bytes: 524288    # also the input-token upper bound of the reservation
+  max_response_bytes: 16777216
+  upstream_timeout: 2m         # whole upstream call including a stream
+  reservation_ttl: 15m         # >= upstream_timeout + 1m
+  models:                      # hot-reloadable as a whole
+    - id: example-chat
+      kind: chat
+      base_url: https://api.example.com/v1     # OpenAI-compatible upstream (operator-trusted)
+      upstream_model: provider-model-name
+      api_key_ref: env:UPSTREAM_API_KEY         # never a literal key
+      currency: USD
+      input_price_per_mtok: 50                  # minor units (cents) per 1M input tokens
+      output_price_per_mtok: 150
+      default_max_output_tokens: 1024
+      max_output_tokens: 4096
+billing:
+  enabled: true
 {{else}}kits: []
 {{end}}
 # Optional email/password login with cookie sessions (/v1/auth/*); see GoStack docs/SECURITY.md.
@@ -126,7 +150,7 @@ billing:
 #     account_rate_per_minute: 10
 #     max_concurrent_hashes: 2     # Argon2id uses 19 MiB per hash
 
-{{if not .Web}}# Optional billing ledger (/v1/billing/*, API keys with scope "billing").
+{{if not (or .Web .Maas)}}# Optional billing ledger (/v1/billing/*, API keys with scope "billing").
 # billing:
 #   enabled: true
 {{end}}

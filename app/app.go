@@ -31,6 +31,7 @@ import (
 	"github.com/pillar/gostack/core/observability"
 	"github.com/pillar/gostack/kits/agent"
 	"github.com/pillar/gostack/kits/game"
+	"github.com/pillar/gostack/kits/maas"
 	"github.com/pillar/gostack/kits/web"
 	"github.com/pillar/gostack/migrations"
 	"github.com/pillar/gostack/modules/cache"
@@ -65,6 +66,8 @@ type App struct {
 	// Agent and Web are set when kits include agent / web.
 	Agent *agent.Kit
 	Web   *web.Kit
+	// Maas is set when kits include maas.
+	Maas *maas.Kit
 	// WebAuth is set when auth.web.enabled; protect app routes with WebAuth.Require.
 	WebAuth *webauth.Module
 	// Mod holds the optional modules enabled by configuration.
@@ -335,6 +338,7 @@ func (a *App) Handler(h Hooks) http.Handler {
 		// WithLimits gets the static validation ceiling.
 		httpx.WithLimits(c.MaxBodyBytes, c.RequestTimeout, config.MaxConcurrentCeiling),
 	)
+	main = a.maasRoute(main)
 	prefix, sh := a.storageRoute()
 	if sh == nil {
 		return main
