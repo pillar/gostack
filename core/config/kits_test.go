@@ -42,3 +42,52 @@ func TestKitSettingsValidated(t *testing.T) {
 		t.Fatalf("disabled kit settings validated: %v", err)
 	}
 }
+
+func TestMaasSettingsValidated(t *testing.T) {
+	base := func() config.Config {
+		c := config.Defaults()
+		c.Kits = []string{"maas", "web"}
+		c.Billing.Enabled = true
+		c.Maas.Models = []config.MaasModel{{ID: "gpt-4o-mini", BaseURL: "https://api.example.com/v1", APIKeyRef: "env:K",
+			Currency: "USD", InputPricePerMTok: 15, OutputPricePerMTok: 60, MaxOutputTokens: 4096},
+			{ID: "emb", Kind: "embeddings", BaseURL: "http://127.0.0.1:8000/v1", Currency: "USD"}}
+		return c
+	}
+	if err := base().Validate(); err != nil {
+		t.Fatalf("valid maas config rejected: %v", err)
+	}
+	for name, mut := range map[string]func(*config.Config){
+		"billing off":       func(c *config.Config) { c.Billing.Enabled = false },
+		"rate":              func(c *config.Config) { c.Maas.RatePerMinute = 0 },
+		"concurrency":       func(c *config.Config) { c.Maas.MaxConcurrentPerTenant = 0 },
+		"request bytes":     func(c *config.Config) { c.Maas.MaxRequestBytes = 10 },
+		"ttl below timeout": func(c *config.Config) { c.Maas.ReservationTTL = c.Maas.UpstreamTimeout },
+		"duplicate id":      func(c *config.Config) { c.Maas.Models[1].ID = c.Maas.Models[0].ID },
+		"bad id":            func(c *config.Config) { c.Maas.Models[0].ID = "a b" },
+		"bad kind":          func(c *config.Config) { c.Maas.Models[0].Kind = "images" },
+		"bad url":           func(c *config.Config) { c.Maas.Models[0].BaseURL = "ftp://x" },
+		"url credentials":   func(c *config.Config) { c.Maas.Models[0].BaseURL = "https://u:p@x/v1" },
+		"plain key":         func(c *config.Config) { c.Maas.Models[0].APIKeyRef = "sk-123" },
+		"currency":          func(c *config.Config) { c.Maas.Models[0].Currency = "usd" },
+		"negative price":    func(c *config.Config) { c.Maas.Models[0].InputPricePerMTok = -1 },
+		"huge price":        func(c *config.Config) { c.Maas.Models[0].OutputPricePerMTok = config.MaasMaxPricePerMTok + 1 },
+		"no output cap":     func(c *config.Config) { c.Maas.Models[0].MaxOutputTokens = 0 },
+		"default above cap": func(c *config.Config) { c.Maas.Models[0].DefaultMaxOutputTokens = 5000 },
+		"production http": func(c *config.Config) {
+			c.Environment, c.HTTP.Listen, c.Database.Synchronous = "production", "127.0.0.1:8080", "FULL"
+			c.Maas.Models[0].BaseURL = "http://api.example.com/v1"
+		},
+	} {
+		c := base()
+		mut(&c)
+		if err := c.Validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// Production accepts https and loopback http upstreams.
+	c := base()
+	c.Environment, c.HTTP.Listen, c.Database.Synchronous = "production", "127.0.0.1:8080", "FULL"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("production with https + loopback upstreams rejected: %v", err)
+	}
+}

@@ -42,6 +42,8 @@ func TestWithHotMatchesHotKeys(t *testing.T) {
 	b.Game.AuthRatePerMinute, b.Game.ScoreRatePerMinute, b.Game.SaveHistory = 3, 4, 1
 	b.Auth.Web.IPRatePerMinute, b.Auth.Web.AccountRatePerMinute, b.Auth.Web.Enabled = 5, 6, true
 	b.Database.ReadConnections = 9
+	b.Maas.RatePerMinute, b.Maas.MaxConcurrentPerTenant = 8, 9
+	b.Maas.Models = []config.MaasModel{{ID: "m", BaseURL: "http://127.0.0.1:1/v1", Currency: "USD", MaxOutputTokens: 1}}
 	applied := config.WithHot(a, b)
 	var changed []string
 	for _, c := range config.Diff(a, applied) {

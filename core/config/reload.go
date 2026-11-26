@@ -28,6 +28,8 @@ var hotKeys = []string{
 	"game.score_rate_per_minute",
 	"auth.web.ip_rate_per_minute",
 	"auth.web.account_rate_per_minute",
+	"maas.rate_per_minute",
+	"maas.models",
 }
 
 // HotKeys returns the hot-reloadable keys, sorted.
@@ -51,6 +53,8 @@ func WithHot(cur, next Config) Config {
 	out.Game.ScoreRatePerMinute = next.Game.ScoreRatePerMinute
 	out.Auth.Web.IPRatePerMinute = next.Auth.Web.IPRatePerMinute
 	out.Auth.Web.AccountRatePerMinute = next.Auth.Web.AccountRatePerMinute
+	out.Maas.RatePerMinute = next.Maas.RatePerMinute
+	out.Maas.Models = next.Maas.Models
 	return out
 }
 

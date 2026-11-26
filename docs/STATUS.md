@@ -73,6 +73,12 @@
 | AgentKit（`kits/agent`，`docs/api/agent.md`） | 已实现（P1） | run_id、步骤（llm/tool/wait）状态与 attempt、每步 checkpoint（大输出进对象存储）、回放式恢复（租约过期由另一 worker 接管，已完成步骤不重跑，旧 worker 被 owner_token 隔离）、不确定结果的非幂等工具调用（worker 丢失租约，或调用在 `step_timeout`/步骤 ctx 结束后失败）进入 `needs_reconciliation` 并由人工 resolve（重试型工作流不会以新 key 重发）、幂等工具同 key 重发、取消（步骤间 + 步骤 ctx）、运行截止与单步超时、`max_steps`/`max_cost_units` 预算、租户与工作流并发上限、租约前让出续跑任务、密钥引用解析与错误脱敏、追加型工具调用审计、HTTP（`agent` scope，租户来自 key）。不提供 exactly-once；工作流版本化、步骤自动重试策略、已完成 run 的保留清理未实现 |
 | WebKit（`kits/web`，`docs/api/web.md`） | 已实现（P1） | 站点/页面/文章、不可变修订、slug 租户内唯一、draft→scheduled→published→archived（定时发布走 jobs，过期任务无效）、SEO 元数据、公开读 + sitemap.xml + robots.txt（ETag/304、Cache-Control）；订单状态机示例（billing 预留→结算、取消/退款补偿至多一次、事件追加日志；支付中断超过预留 TTL 后重试会释放过期预留并以新支付代次（迁移 0020 `pay_generation`）重新预留，仍只扣一次）；webhook outbox（同事务入队、HMAC 签名、退避重试、重复任务不重发、SSRF 防护：显式拒绝 IPv4/IPv6 特殊用途地址段（含 CGNAT `100.64/10`、NAT64/6to4/映射地址按内嵌 IPv4 判断），拨号时检查解析后的 IP、创建时检查字面 IP；默认投递客户端每个 Kit 只建一次并复用）；管理端 API key（`web` scope）或编辑者 web 会话（CSRF）。非 CMS/电商：无编辑器 UI、媒体库、商品目录、真实支付渠道、正文 HTML 清洗 |
 
+## MaaS Kit（`kits/maas`，`docs/api/maas.md`，2026-11-26）
+验证环境：本机 macOS arm64，Go 1.27.4，PostgreSQL 17.11（临时集群）。`go test -race -count=1 ./kits/maas/ ./app/ ./core/config/ ./cmd/gostack/`（SQLite）与设置 `GOSTACK_TEST_POSTGRES_DSN` 后的同组测试 + `TestSchemaEquivalence`（迁移 0021）通过；`./scripts/ci.sh`（含 PG）通过。生成项目 `gostack init x --kit maas` 在本机 `go mod tidy`（离线模块缓存）+ `go build` + `config validate` + `migrate up` 通过，`serve` 后用 curl 对一个本地 Python 假上游走通：`/v1/models`、无账户 402、经 billing API 建账户充值、非流式与流式 chat、embeddings、用量明细与按日汇总（金额与余额一致）、scope 错误 403、SIGHUP 热加载 `maas.models`。
+| ID | 状态 | 说明与测试 |
+|---|---|---|
+| MaaS Kit | 已实现（**未接真实模型提供商**） | OpenAI 兼容 `GET /v1/models`、`POST /v1/chat/completions`（流式 SSE 逐块转发 + flush，强制上游 `include_usage`；非流式）、`POST /v1/embeddings`；模型目录（价格为每百万 token 的整数最小货币单位、输出上限、启停，热加载）；`maas` scope API key、租户来自 key；每 key 限流（限流工厂，Valkey 时全局）+ 每租户在途上限（按实例）；按上界（请求体字节 + max_tokens）在 `maas-<CUR>` 账户预留 → 上游调用在事务外 → 按 usage 结算（超预留封顶并标记 `capped`；缺 usage 或流中断按 字节/4 估算并标记 `estimated`）；输出前失败/超时释放预留（不收费）；崩溃遗留 pending 行由维护标为 `abandoned`、预留由计费过期释放；不转发任何客户端头，上游密钥按请求解析并在错误中脱敏；OpenAI 风格错误体；用量行仅 pending 可更新、不可删除（触发器，迁移 0021）。测试：`kits/maas/maas_test.go`（假上游，SQLite/PG：精确计费与 `billing.Reconcile`、余额不足/无账户、上游 5xx/超时释放、缺 usage 估算、客户端中途断开、封顶、限流、并发上限、租户隔离、未知/停用模型、scope、密钥脱敏、维护、热加载）；`app/kits_test.go`（超过 `http.request_timeout` 的流经真实监听器完整送达并计费）。未做：真实提供商、tokenizer 精确预计数、多上游故障转移、性能压测 |
+
 ## 验收项对照
 - A01 构建：linux amd64/arm64 交叉编译通过，迁移与模板内嵌；未在 Linux 实机运行。
 - A02 数据库：每连接 PRAGMA、读库拒写、迁移重复执行与漂移检测、两方言 schema 等价——通过。
@@ -92,4 +98,4 @@
 2. Cloudflare：CDN 实测（资源缓存命中与清除）；目标服务器 → R2 的复制 RPO/RTO 与费用。
 3. 真实平台：微信 code2session、Apple 沙盒交易与通知、Google Play 购买与 RTDN、微信支付下单与回调、AdMob 回调。
 4. 真机：Safari iPhone 与微信小游戏验证 SDK（G-A08）。
-5. 未实现：F13 HA/Distributed、Valkey HA/TLS、realtime 的 Valkey 总线；AgentKit/WebKit 仅 P1 范围（见上节“不提供”项）。
+5. 未实现：F13 HA/Distributed、Valkey HA/TLS、realtime 的 Valkey 总线；AgentKit/WebKit 仅 P1 范围（见上节“不提供”项）；MaaS Kit 未对接真实模型提供商（见 `docs/api/maas.md`）。

@@ -78,6 +78,8 @@ tags:
     description: "AgentKit durable runs (`kits: [agent]`, API key scope `agent`). See docs/api/agent.md."
   - name: web
     description: "WebKit content publishing, SEO, order example and webhooks (`kits: [web]`, API key scope `web` or editor web session). See docs/api/web.md."
+  - name: maas
+    description: "MaaS kit: metered OpenAI-compatible model gateway (`kits: [maas]`, requires `billing.enabled`, API key scope `maas`). Errors use the OpenAI envelope (MaasErrorEnvelope). See docs/api/maas.md."
   - name: storage-local
     description: "Presigned GET/PUT for the local object store (`storage.driver: local`, profile lite only). See docs/api/storage.md."
   - name: assets
@@ -5346,6 +5348,178 @@ paths:
         '304': {description: Not modified.}
         '404': {$ref: '#/components/responses/NotFound'}
 
+  /v1/models:
+    get:
+      operationId: maasListModels
+      tags: [maas]
+      x-gostack-module: maas
+      summary: List enabled models (OpenAI-compatible, plus pricing)
+      security: [{maasKey: []}]
+      responses:
+        '200':
+          description: Enabled catalog entries in configuration order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [object, data]
+                properties:
+                  object: {type: string, enum: [list]}
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/MaasModel'}
+        '401': {$ref: '#/components/responses/MaasError'}
+        '403': {$ref: '#/components/responses/MaasError'}
+  /v1/chat/completions:
+    post:
+      operationId: maasChatCompletions
+      tags: [maas]
+      x-gostack-module: maas
+      summary: Metered OpenAI-compatible chat completion (stream or not)
+      description: |
+        The body is an OpenAI chat completion request (≤ `maas.max_request_bytes`); unknown fields are forwarded.
+        `model` must be an enabled chat model; `n` must be 1; `max_tokens` / `max_completion_tokens` are clamped to the
+        model's `max_output_tokens` (absent: `default_max_output_tokens` is sent as `max_tokens`). Before the upstream
+        call the upper-bound cost (request body bytes as input tokens + max output tokens) is reserved on the tenant's
+        billing account `maas-<CURRENCY>`; the actual cost from the upstream `usage` is settled afterwards (estimated
+        when usage is missing or the stream was cut after output). With `stream: true` the response is
+        `text/event-stream`: chunks are forwarded as they arrive, `include_usage` is forced upstream and the usage chunk
+        is forwarded only if the client asked for it. Errors after the stream started are sent as a final
+        `data: {"error":{...}}` event. Header `X-Usage-Id` names the usage row.
+        Errors: `402 insufficient_balance|billing_account_missing`, `404 model_not_found`,
+        `429 rate_limited|concurrency_limit_exceeded|upstream_rate_limited`, `400 upstream_invalid_request`,
+        `502 upstream_error`, `504 upstream_timeout`.
+      security: [{maasKey: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MaasChatRequest'}
+      responses:
+        '200':
+          description: Upstream response (model rewritten to the public id), or an SSE stream.
+          headers:
+            X-Usage-Id: {$ref: '#/components/headers/MaasUsageId'}
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+            text/event-stream:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/MaasError'}
+        '401': {$ref: '#/components/responses/MaasError'}
+        '402': {$ref: '#/components/responses/MaasError'}
+        '403': {$ref: '#/components/responses/MaasError'}
+        '404': {$ref: '#/components/responses/MaasError'}
+        '413': {$ref: '#/components/responses/MaasError'}
+        '429': {$ref: '#/components/responses/MaasError'}
+        '502': {$ref: '#/components/responses/MaasError'}
+        '503': {$ref: '#/components/responses/MaasError'}
+        '504': {$ref: '#/components/responses/MaasError'}
+  /v1/embeddings:
+    post:
+      operationId: maasEmbeddings
+      tags: [maas]
+      x-gostack-module: maas
+      summary: Metered OpenAI-compatible embeddings (no streaming)
+      description: |
+        `model` must be an enabled embeddings model; `input` is required. Billing as for chat with zero output tokens.
+      security: [{maasKey: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [model, input]
+              additionalProperties: true
+              properties:
+                model: {type: string}
+                input: {}
+      responses:
+        '200':
+          description: Upstream response (model rewritten to the public id).
+          headers:
+            X-Usage-Id: {$ref: '#/components/headers/MaasUsageId'}
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '400': {$ref: '#/components/responses/MaasError'}
+        '401': {$ref: '#/components/responses/MaasError'}
+        '402': {$ref: '#/components/responses/MaasError'}
+        '403': {$ref: '#/components/responses/MaasError'}
+        '404': {$ref: '#/components/responses/MaasError'}
+        '413': {$ref: '#/components/responses/MaasError'}
+        '429': {$ref: '#/components/responses/MaasError'}
+        '502': {$ref: '#/components/responses/MaasError'}
+        '503': {$ref: '#/components/responses/MaasError'}
+        '504': {$ref: '#/components/responses/MaasError'}
+  /v1/maas/usage:
+    get:
+      operationId: maasListUsage
+      tags: [maas]
+      x-gostack-module: maas
+      summary: The tenant's usage rows, newest first
+      security: [{maasKey: []}]
+      parameters:
+        - {name: model, in: query, required: false, schema: {type: string}}
+        - {name: from, in: query, required: false, description: Unix ms (inclusive)., schema: {type: integer}}
+        - {name: to, in: query, required: false, description: Unix ms (exclusive)., schema: {type: integer}}
+        - {name: before, in: query, required: false, description: Usage id cursor (exclusive); use `next_before`., schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200':
+          description: Usage rows.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [usage, next_before]
+                properties:
+                  usage:
+                    type: array
+                    items: {$ref: '#/components/schemas/MaasUsage'}
+                  next_before: {type: string, description: Empty on the last page.}
+        '400': {$ref: '#/components/responses/MaasError'}
+        '401': {$ref: '#/components/responses/MaasError'}
+        '403': {$ref: '#/components/responses/MaasError'}
+  /v1/maas/usage/summary:
+    get:
+      operationId: maasUsageSummary
+      tags: [maas]
+      x-gostack-module: maas
+      summary: The tenant's usage aggregated per UTC day, model and currency
+      security: [{maasKey: []}]
+      parameters:
+        - {name: model, in: query, required: false, schema: {type: string}}
+        - {name: from, in: query, required: false, description: Unix ms (default to minus 30 days)., schema: {type: integer}}
+        - {name: to, in: query, required: false, description: Unix ms, exclusive (default now); range at most 400 days., schema: {type: integer}}
+      responses:
+        '200':
+          description: Daily totals.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, days]
+                properties:
+                  from: {type: integer}
+                  to: {type: integer}
+                  days:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        day: {type: string, description: YYYY-MM-DD (UTC)}
+                        model: {type: string}
+                        currency: {type: string}
+                        requests: {type: integer}
+                        input_tokens: {type: integer}
+                        output_tokens: {type: integer}
+                        cost: {type: integer}
+        '400': {$ref: '#/components/responses/MaasError'}
+        '401': {$ref: '#/components/responses/MaasError'}
+        '403': {$ref: '#/components/responses/MaasError'}
+
 components:
   securitySchemes:
     gameSession:
@@ -5393,6 +5567,10 @@ components:
       type: http
       scheme: bearer
       description: API key (`gsk_...`) with scope `web`. The tenant is the key's tenant. Alternatively a web session of a user listed with `POST /v1/web/editors` (unsafe methods also need `X-CSRF-Token`).
+    maasKey:
+      type: http
+      scheme: bearer
+      description: API key (`gsk_...`) with scope `maas`. The tenant is the key's tenant (a key without a tenant gets `403 forbidden`). Never forwarded upstream.
     presignedUrl:
       type: apiKey
       in: query
@@ -5435,6 +5613,9 @@ components:
         pattern: '^[\x21-\x7E]{1,128}$'
 
   headers:
+    MaasUsageId:
+      description: Id of the usage row of this request (`GET /v1/maas/usage`).
+      schema: {type: string}
     XRequestID:
       description: Server-generated request id (`req_...`); client-supplied values are ignored.
       schema:
@@ -5455,6 +5636,13 @@ components:
         type: string
 
   responses:
+    MaasError:
+      description: OpenAI-compatible error (MaaS routes); `error.code` is one of ErrorCode, `error.type` the OpenAI class.
+      headers:
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/MaasErrorEnvelope'}
     NoContent:
       description: No content.
     BadRequest:
@@ -5658,6 +5846,84 @@ components:
         - release_incomplete
         # web
         - slug_taken
+        # maas (OpenAI-compatible envelope, see MaasErrorEnvelope)
+        - model_not_found
+        - insufficient_balance
+        - billing_account_missing
+        - concurrency_limit_exceeded
+        - upstream_error
+        - upstream_timeout
+        - upstream_rate_limited
+        - upstream_invalid_request
+    MaasErrorEnvelope:
+      type: object
+      required: [error, request_id]
+      properties:
+        error:
+          type: object
+          required: [message, type, code]
+          properties:
+            message: {type: string}
+            type:
+              type: string
+              enum: [invalid_request_error, authentication_error, permission_error, insufficient_quota, rate_limit_error, api_error, server_error]
+            code: {$ref: '#/components/schemas/ErrorCode'}
+            param: {type: 'null'}
+        request_id: {type: string}
+    MaasModel:
+      type: object
+      properties:
+        id: {type: string}
+        object: {type: string, enum: [model]}
+        created: {type: integer}
+        owned_by: {type: string}
+        kind: {type: string, enum: [chat, embeddings]}
+        max_output_tokens: {type: integer}
+        pricing:
+          type: object
+          properties:
+            currency: {type: string}
+            input_per_mtok: {type: integer, description: Minor units per 1M input tokens.}
+            output_per_mtok: {type: integer, description: Minor units per 1M output tokens.}
+            billing_account: {type: string, description: "Billing account charged: maas-<CURRENCY>."}
+    MaasChatRequest:
+      type: object
+      required: [model, messages]
+      additionalProperties: true
+      properties:
+        model: {type: string}
+        messages: {type: array, minItems: 1, items: {type: object}}
+        stream: {type: boolean}
+        stream_options: {type: object, properties: {include_usage: {type: boolean}}}
+        max_tokens: {type: integer, minimum: 1}
+        max_completion_tokens: {type: integer, minimum: 1}
+        n: {type: integer, enum: [1]}
+    MaasUsage:
+      type: object
+      properties:
+        id: {type: string}
+        key_id: {type: string}
+        request_id: {type: string}
+        model: {type: string}
+        kind: {type: string, enum: [chat, embeddings]}
+        stream: {type: boolean}
+        status: {type: string, enum: [pending, succeeded, interrupted, failed, abandoned]}
+        estimated: {type: boolean, description: Tokens estimated (usage missing or stream cut).}
+        capped: {type: boolean, description: Actual cost exceeded the reservation; the reservation was charged.}
+        input_tokens: {type: integer}
+        output_tokens: {type: integer}
+        currency: {type: string}
+        input_price_per_mtok: {type: integer}
+        output_price_per_mtok: {type: integer}
+        reserved: {type: integer}
+        cost: {type: integer}
+        reservation_id: {type: string}
+        billing_state: {type: string, enum: [none, reserved, settled, released, error]}
+        upstream_status: {type: integer}
+        error_code: {type: string}
+        latency_ms: {type: integer}
+        created_at: {type: integer}
+        finished_at: {type: integer}
     AssetsFile:
       type: object
       required: [key, size, sha256, content_type]

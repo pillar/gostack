@@ -23,7 +23,7 @@ func allModulesConfig(t *testing.T) config.Config {
 	c := testConfig(t)
 	c.Game.Modules = []string{"ops", "experiments", "social", "match", "commerce", "realtime", "assets"}
 	c.Billing.Enabled = true
-	c.Kits = append(c.Kits, "agent", "web")
+	c.Kits = append(c.Kits, "agent", "web", "maas")
 	if pgtest.Enabled() {
 		// Profile scale: realtime runs on the PostgreSQL bus; local object storage
 		// is rejected, so assets gets an S3 store (no IO until used).

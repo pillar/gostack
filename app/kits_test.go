@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pillar/gostack/core/auth"
+	"github.com/pillar/gostack/core/config"
 	"github.com/pillar/gostack/kits/agent"
 	"github.com/pillar/gostack/modules/jobs"
 )
@@ -85,3 +88,82 @@ func TestAgentAndWebKitsWired(t *testing.T) {
 }
 
 func jsonInt(n int64) string { b, _ := json.Marshal(n); return string(b) }
+
+// kits: [maas] is served outside http.request_timeout: a stream that outlives
+// the generic deadline (and the listener's write timeout) is delivered whole
+// and charged; models reload with the configuration.
+func TestMaasKitWiredOutsideRequestTimeout(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for i := 0; i < 4; i++ {
+			fmt.Fprintf(w, "data: {\"model\":\"u\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"}}]}\n\n")
+			w.(http.Flusher).Flush()
+			time.Sleep(500 * time.Millisecond)
+		}
+		fmt.Fprint(w, "data: {\"model\":\"u\",\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":4}}\n\ndata: [DONE]\n\n")
+	}))
+	defer upstream.Close()
+	c := testConfig(t)
+	c.Kits = []string{"maas"}
+	c.Billing.Enabled = true
+	c.HTTP.RequestTimeout = time.Second
+	c.Maas.Models = []config.MaasModel{{ID: "m", BaseURL: upstream.URL + "/v1", Currency: "USD",
+		InputPricePerMTok: 1_000_000, OutputPricePerMTok: 1_000_000, MaxOutputTokens: 16}}
+	a := newTestApp(t, c)
+	if a.Maas == nil {
+		t.Fatal("maas kit not built")
+	}
+	if _, ok := a.maintainers()["maas"]; !ok {
+		t.Fatal("maas maintenance not registered")
+	}
+	srv := httptest.NewUnstartedServer(nil)
+	srv.Config = a.httpServer(Hooks{})
+	srv.Start()
+	defer srv.Close()
+	ctx := context.Background()
+	_, key, err := (auth.APIKeys{DB: a.DB}).Create(ctx, "t1", "k", []string{"maas"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Mod.Billing.CreateAccount(ctx, "t1", "c", "maas-USD", "USD"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Mod.Billing.Credit(ctx, "t1", "d", "maas-USD", 1000, ""); err != nil {
+		t.Fatal(err)
+	}
+	post := func(model string) (*http.Response, string) {
+		req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions",
+			strings.NewReader(`{"model":"`+model+`","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
+		req.Header.Set("Authorization", "Bearer "+key)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatalf("read stream: %v", err)
+		}
+		return res, string(b)
+	}
+	res, body := post("m")
+	if res.StatusCode != 200 || !strings.HasSuffix(body, "data: [DONE]\n\n") || strings.Count(body, `"content":"x"`) != 4 || res.Header.Get("X-Request-ID") == "" {
+		t.Fatalf("stream cut or wrong: %d %q", res.StatusCode, body)
+	}
+	acct, err := a.Mod.Billing.GetAccount(ctx, "t1", "maas-USD")
+	if err != nil || acct.Available != 1000-7 || acct.Reserved != 0 {
+		t.Fatalf("account %+v %v", acct, err)
+	}
+	next := a.Config()
+	next.Maas.Models = []config.MaasModel{{ID: "m2", BaseURL: upstream.URL + "/v1", Currency: "USD", MaxOutputTokens: 16}}
+	if _, err := a.Reload(next); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := post("m"); res.StatusCode != 404 {
+		t.Fatalf("removed model still served: %d", res.StatusCode)
+	}
+	// Other routes keep the generic chain.
+	if r, err := http.Get(srv.URL + "/healthz"); err != nil || r.StatusCode != 200 {
+		t.Fatalf("healthz %v %v", r, err)
+	}
+}

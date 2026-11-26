@@ -37,6 +37,7 @@ type Config struct {
 	Valkey      ValkeyConfig    `yaml:"valkey" json:"valkey"`
 	Agent       AgentConfig     `yaml:"agent" json:"agent"`
 	Web         WebConfig       `yaml:"web" json:"web"`
+	Maas        MaasConfig      `yaml:"maas" json:"maas"`
 }
 
 // RateLimitConfig describes how request budgets (game auth/score/events, web
@@ -275,6 +276,7 @@ func Defaults() Config {
 		}},
 		Agent: defaultAgent(),
 		Web:   defaultWeb(),
+		Maas:  defaultMaas(),
 	}
 }
 
@@ -419,7 +421,7 @@ var (
 	implementedLimiter  = map[string]bool{"local": true, "valkey": true}
 	implementedQueue    = map[string]bool{"sqlite": true, "postgres": true}
 	implementedBackup   = map[string]bool{"litestream": true}
-	implementedKits     = map[string]bool{"game": true, "agent": true, "web": true}
+	implementedKits     = map[string]bool{"game": true, "agent": true, "web": true, "maas": true}
 	implementedPlatform = map[string]bool{"wechat": true}
 )
 
@@ -499,7 +501,7 @@ func (c Config) Validate() error {
 	}
 	for _, k := range c.Kits {
 		if !implementedKits[k] {
-			add("kit %q is not implemented (implemented: game, agent, web)", k)
+			add("kit %q is not implemented (implemented: game, agent, web, maas)", k)
 		}
 	}
 	g := c.Game
