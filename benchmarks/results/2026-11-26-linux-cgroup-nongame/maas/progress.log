@@ -1,0 +1,9 @@
+16:03:18 env (suite maas)
+16:03:19 fsync probe
+16:03:25 maas: seed
+16:03:26 scenario maas_models
+16:04:41 scenario maas_chat
+16:05:56 scenario maas_stream
+16:07:12 maas: 200 concurrent long streams (600 x 100ms)
+16:08:17 maas: verify (billing reconcile, usage rows final, usage cost == settled)
+16:08:17 done

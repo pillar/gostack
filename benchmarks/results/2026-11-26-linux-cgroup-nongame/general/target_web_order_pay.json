@@ -1,0 +1,90 @@
+{
+  "label": "local, not acceptance",
+  "scenario": "web_order_pay",
+  "description": "API key: POST /v1/web/orders (Idempotency-Key) + POST /orders/{id}/pay (billing reserve + settle + transition) ≈ 5 FULL commits; candidate, not PRD",
+  "budget": {
+    "prd": "候选，非 PRD: 下单+支付",
+    "target_rps": 20,
+    "percentile": 0.99,
+    "limit_ms": 300,
+    "max_error_rate": 0.001
+  },
+  "offered_rps": 20,
+  "warmup_s": 15,
+  "steady_s": 60,
+  "started_at": "2026-11-26T15:53:19.759317265+08:00",
+  "scheduled": 1200,
+  "completed": 1200,
+  "achieved_rps": 20,
+  "ok": 1200,
+  "expected_rejections": 0,
+  "errors": 0,
+  "error_rate": 0,
+  "error_kinds": {},
+  "latency_corrected": {
+    "count": 1200,
+    "min_ms": 11.093,
+    "mean_ms": 14.790243333333335,
+    "p50_ms": 14.015,
+    "p90_ms": 17.791,
+    "p95_ms": 21.631,
+    "p99_ms": 25.727,
+    "p999_ms": 29.311,
+    "max_ms": 29.782
+  },
+  "latency_service": {
+    "count": 1200,
+    "min_ms": 11.07,
+    "mean_ms": 14.756369166666667,
+    "p50_ms": 13.951,
+    "p90_ms": 17.791,
+    "p95_ms": 21.631,
+    "p99_ms": 25.727,
+    "p999_ms": 29.183,
+    "max_ms": 29.769
+  },
+  "client_schedule_lag": {
+    "count": 1200,
+    "min_ms": 0,
+    "mean_ms": 0.004464166666666667,
+    "p50_ms": 0,
+    "p90_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0.158,
+    "p999_ms": 0.659,
+    "max_ms": 0.771
+  },
+  "ops": {
+    "order_pay": {
+      "count": 1200,
+      "ok": 1200,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 1200,
+        "min_ms": 11.093,
+        "mean_ms": 14.790243333333335,
+        "p50_ms": 14.015,
+        "p90_ms": 17.791,
+        "p95_ms": 21.631,
+        "p99_ms": 25.727,
+        "p999_ms": 29.311,
+        "max_ms": 29.782
+      }
+    }
+  },
+  "budget_measured_ms": 25.727,
+  "pass_local": true,
+  "server": {
+    "pid": 1207197,
+    "rss_start_kib": 37088,
+    "rss_max_kib": 37172,
+    "rss_end_kib": 37172,
+    "cpu_seconds": 5,
+    "cpu_util": 0.08337744790050663
+  },
+  "client_dropped": 0,
+  "client_max_inflight": 1,
+  "client_go": "go1.27.1",
+  "client_gomaxprocs": 2
+}

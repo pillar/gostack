@@ -34,7 +34,7 @@
 
 ## 尚未验证或未实现
 
-- 性能：Linux 云主机上用 cgroup 模拟 1C1G，PRD §13/§23 的 9 个目标场景达标（`docs/BENCHMARK_REPORT.md` §8），但**不是正式验收**（模拟环境、压测端同机、稳态 60 s）。这些场景都走 GameKit 接口；**WebKit、AgentKit、MaaS Kit、SaaSKit、无 Kit 应用和 Scale profile 未压测**。
+- 性能：Linux 云主机上用 cgroup 模拟 1C1G，GameKit 的 PRD §13/§23 9 个目标场景与非游戏套件（核心、WebKit、AgentKit、MaaS、SaaS 共 18 个场景）全部达标、错误率 0（`docs/BENCHMARK_REPORT.md` §8、§11）；**不是正式验收**（模拟环境、压测端同机、稳态 60 s）。1 核上登录（Argon2id）上限约 30 次/s。Scale profile 未压测。
 - 真实平台：微信登录、Apple/Google Play、微信支付、广告回调只用本地密钥或假服务测试；SDK 未在 Safari/微信真机验证。
 - SaaS 缺口：真实支付渠道（如 Stripe；订阅只从预付余额扣费）、按比例计费（proration）、管理后台 UI、邮件发送、SSO/SAML。
 - MaaS 缺口：未对接真实模型提供商（只用 httptest 假上游验证）；无 tokenizer 精确预计数、无多上游故障转移/负载均衡、并发上限按实例计数；无客户自助充值、价格分级、管理后台（见 `docs/api/maas.md`"不提供/未验证"）。

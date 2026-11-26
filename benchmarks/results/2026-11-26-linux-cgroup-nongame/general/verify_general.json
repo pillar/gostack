@@ -1,0 +1,29 @@
+{
+  "agent_e2e_ms_all_runs": {
+    "max": 7399,
+    "n": 3957,
+    "p50": 349,
+    "p95": 7042,
+    "p99": 7303
+  },
+  "agent_jobs_pending": 0,
+  "agent_runs_by_status": {
+    "succeeded": 3957
+  },
+  "agent_runs_non_terminal": 0,
+  "agent_runs_not_succeeded": 0,
+  "agent_succeeded_runs_without_3_steps": 0,
+  "billing_mismatch_samples": null,
+  "billing_reconcile_mismatches": 0,
+  "dead_jobs": 0,
+  "editor_pages_created": 4221,
+  "editor_pages_not_published": 0,
+  "ok": true,
+  "orders_by_status": {
+    "paid": 2291
+  },
+  "paid_orders_without_exactly_one_settle": 0,
+  "settle_amount_mismatches": 0,
+  "settles_without_order": 0,
+  "unpaid_orders_with_settle": 0
+}

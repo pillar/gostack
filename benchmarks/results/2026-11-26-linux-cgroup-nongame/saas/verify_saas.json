@@ -1,0 +1,14 @@
+{
+  "billing_reconcile_mismatches": 0,
+  "dead_jobs": 0,
+  "invites_accepted": 5884,
+  "memberships": 8884,
+  "ok": true,
+  "orgs_without_owner": 0,
+  "renewal_debits": 2000,
+  "renewal_subscriptions": 2000,
+  "renewed_once": 2000,
+  "subscriptions": 3000,
+  "subscriptions_due": 0,
+  "subscriptions_without_exactly_one_debit_per_period": 0
+}

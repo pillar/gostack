@@ -1,0 +1,90 @@
+{
+  "label": "local, not acceptance",
+  "scenario": "core_login",
+  "description": "POST /v1/auth/login: Argon2id verify (m=19 MiB t=2 p=1, max_concurrent_hashes 2) + session insert (FULL); candidate, not PRD — use -sat for the sustainable rate",
+  "budget": {
+    "prd": "候选，非 PRD: 登录 Argon2id",
+    "target_rps": 10,
+    "percentile": 0.99,
+    "limit_ms": 500,
+    "max_error_rate": 0.001
+  },
+  "offered_rps": 10,
+  "warmup_s": 15,
+  "steady_s": 60,
+  "started_at": "2026-11-26T15:47:03.944458637+08:00",
+  "scheduled": 600,
+  "completed": 600,
+  "achieved_rps": 10,
+  "ok": 600,
+  "expected_rejections": 0,
+  "errors": 0,
+  "error_rate": 0,
+  "error_kinds": {},
+  "latency_corrected": {
+    "count": 600,
+    "min_ms": 26.88,
+    "mean_ms": 29.707336666666667,
+    "p50_ms": 28.927,
+    "p90_ms": 32.127,
+    "p95_ms": 34.815,
+    "p99_ms": 39.935,
+    "p999_ms": 50.175,
+    "max_ms": 67.44
+  },
+  "latency_service": {
+    "count": 600,
+    "min_ms": 26.858,
+    "mean_ms": 29.673855,
+    "p50_ms": 28.927,
+    "p90_ms": 32.127,
+    "p95_ms": 34.815,
+    "p99_ms": 39.935,
+    "p999_ms": 48.895,
+    "max_ms": 67.418
+  },
+  "client_schedule_lag": {
+    "count": 600,
+    "min_ms": 0,
+    "mean_ms": 0.0010533333333333332,
+    "p50_ms": 0,
+    "p90_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0.002,
+    "p999_ms": 0.273,
+    "max_ms": 0.328
+  },
+  "ops": {
+    "login": {
+      "count": 600,
+      "ok": 600,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 600,
+        "min_ms": 26.88,
+        "mean_ms": 29.707336666666667,
+        "p50_ms": 28.927,
+        "p90_ms": 32.127,
+        "p95_ms": 34.815,
+        "p99_ms": 39.935,
+        "p999_ms": 50.175,
+        "max_ms": 67.44
+      }
+    }
+  },
+  "budget_measured_ms": 39.935,
+  "pass_local": true,
+  "server": {
+    "pid": 1207197,
+    "rss_start_kib": 74856,
+    "rss_max_kib": 74876,
+    "rss_end_kib": 74876,
+    "cpu_seconds": 16,
+    "cpu_util": 0.26695504300098016
+  },
+  "client_dropped": 0,
+  "client_max_inflight": 1,
+  "client_go": "go1.27.1",
+  "client_gomaxprocs": 2
+}

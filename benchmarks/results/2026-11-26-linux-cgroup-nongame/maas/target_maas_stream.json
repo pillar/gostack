@@ -1,0 +1,102 @@
+{
+  "label": "local, not acceptance",
+  "scenario": "maas_stream",
+  "description": "POST /v1/chat/completions stream=true, 20 chunks x 50ms (1000ms upstream), read to [DONE]; latency = whole stream; candidate, not PRD",
+  "budget": {
+    "prd": "候选，非 PRD: MaaS 流式网关开销 P99\u003c=50ms",
+    "target_rps": 20,
+    "percentile": 0.99,
+    "limit_ms": 1050,
+    "max_error_rate": 0.001
+  },
+  "offered_rps": 20,
+  "warmup_s": 15,
+  "steady_s": 60,
+  "started_at": "2026-11-26T16:06:11.586917767+08:00",
+  "scheduled": 1200,
+  "completed": 1200,
+  "achieved_rps": 20,
+  "ok": 1200,
+  "expected_rejections": 0,
+  "errors": 0,
+  "error_rate": 0,
+  "error_kinds": {},
+  "latency_corrected": {
+    "count": 1200,
+    "min_ms": 1017.625,
+    "mean_ms": 1024.188075,
+    "p50_ms": 1023.999,
+    "p90_ms": 1028.095,
+    "p95_ms": 1032.191,
+    "p99_ms": 1040.383,
+    "p999_ms": 1040.383,
+    "max_ms": 1041.583
+  },
+  "latency_service": {
+    "count": 1200,
+    "min_ms": 1017.605,
+    "mean_ms": 1024.1600325,
+    "p50_ms": 1023.999,
+    "p90_ms": 1028.095,
+    "p95_ms": 1032.191,
+    "p99_ms": 1040.383,
+    "p999_ms": 1040.383,
+    "max_ms": 1041.558
+  },
+  "client_schedule_lag": {
+    "count": 1200,
+    "min_ms": 0,
+    "mean_ms": 0.0013041666666666668,
+    "p50_ms": 0,
+    "p90_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0.003,
+    "p999_ms": 0.323,
+    "max_ms": 0.859
+  },
+  "ops": {
+    "maas_stream": {
+      "count": 1200,
+      "ok": 1200,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 1200,
+        "min_ms": 1017.625,
+        "mean_ms": 1024.188075,
+        "p50_ms": 1023.999,
+        "p90_ms": 1028.095,
+        "p95_ms": 1032.191,
+        "p99_ms": 1040.383,
+        "p999_ms": 1040.383,
+        "max_ms": 1041.583
+      }
+    }
+  },
+  "budget_measured_ms": 1040.383,
+  "pass_local": true,
+  "server": {
+    "pid": 1221960,
+    "rss_start_kib": 34240,
+    "rss_max_kib": 34392,
+    "rss_end_kib": 34392,
+    "cpu_seconds": 6,
+    "cpu_util": 0.09838991536300601
+  },
+  "client_dropped": 0,
+  "client_max_inflight": 21,
+  "client_go": "go1.27.1",
+  "client_gomaxprocs": 2,
+  "extra": {
+    "maas": {
+      "overhead_budget": "候选，非 PRD: P99 \u003c= 50 ms",
+      "overhead_ms": {
+        "max": 41.583000000000084,
+        "p50": 23.999000000000024,
+        "p95": 32.19100000000003,
+        "p99": 40.38300000000004
+      },
+      "upstream_configured_ms": 1000
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "account": "maas-USD",
+  "balance_per_tenant": 1000000000000,
+  "dataset": "maas",
+  "db_bytes": 847872,
+  "elapsed_s": 0.061169324,
+  "models": [
+    {
+      "id": "bench-chat",
+      "kind": "",
+      "base_url": "http://127.0.0.1:18091/v1",
+      "upstream_model": "fixed",
+      "api_key_ref": "",
+      "currency": "USD",
+      "input_price_per_mtok": 50,
+      "output_price_per_mtok": 150,
+      "default_max_output_tokens": 256,
+      "max_output_tokens": 4096,
+      "allow_non_text_input": false,
+      "disabled": false
+    },
+    {
+      "id": "bench-stream",
+      "kind": "",
+      "base_url": "http://127.0.0.1:18091/v1",
+      "upstream_model": "fixed",
+      "api_key_ref": "",
+      "currency": "USD",
+      "input_price_per_mtok": 50,
+      "output_price_per_mtok": 150,
+      "default_max_output_tokens": 256,
+      "max_output_tokens": 4096,
+      "allow_non_text_input": false,
+      "disabled": false
+    },
+    {
+      "id": "bench-long",
+      "kind": "",
+      "base_url": "http://127.0.0.1:18091/v1",
+      "upstream_model": "long",
+      "api_key_ref": "",
+      "currency": "USD",
+      "input_price_per_mtok": 50,
+      "output_price_per_mtok": 150,
+      "default_max_output_tokens": 256,
+      "max_output_tokens": 4096,
+      "allow_non_text_input": false,
+      "disabled": false
+    }
+  ],
+  "seed": 20261125,
+  "tenants": 10
+}

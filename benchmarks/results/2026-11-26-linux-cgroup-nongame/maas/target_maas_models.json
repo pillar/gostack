@@ -1,0 +1,90 @@
+{
+  "label": "local, not acceptance",
+  "scenario": "maas_models",
+  "description": "GET /v1/models with a maas API key (key verify + in-memory catalog); 10 tenants",
+  "budget": {
+    "prd": "§13 索引点查",
+    "target_rps": 500,
+    "percentile": 0.99,
+    "limit_ms": 50,
+    "max_error_rate": 0.001
+  },
+  "offered_rps": 500,
+  "warmup_s": 15,
+  "steady_s": 60,
+  "started_at": "2026-11-26T16:03:41.337993184+08:00",
+  "scheduled": 30000,
+  "completed": 30000,
+  "achieved_rps": 500,
+  "ok": 30000,
+  "expected_rejections": 0,
+  "errors": 0,
+  "error_rate": 0,
+  "error_kinds": {},
+  "latency_corrected": {
+    "count": 30000,
+    "min_ms": 0.225,
+    "mean_ms": 0.8404732333333333,
+    "p50_ms": 0.475,
+    "p90_ms": 1.815,
+    "p95_ms": 2.559,
+    "p99_ms": 5.823,
+    "p999_ms": 10.751,
+    "max_ms": 19.566
+  },
+  "latency_service": {
+    "count": 30000,
+    "min_ms": 0.221,
+    "mean_ms": 0.8269480333333333,
+    "p50_ms": 0.471,
+    "p90_ms": 1.807,
+    "p95_ms": 2.527,
+    "p99_ms": 5.791,
+    "p999_ms": 10.623,
+    "max_ms": 19.562
+  },
+  "client_schedule_lag": {
+    "count": 30000,
+    "min_ms": 0,
+    "mean_ms": 0.007677366666666667,
+    "p50_ms": 0,
+    "p90_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0.149,
+    "p999_ms": 1.935,
+    "max_ms": 5.26
+  },
+  "ops": {
+    "maas_models": {
+      "count": 30000,
+      "ok": 30000,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 30000,
+        "min_ms": 0.225,
+        "mean_ms": 0.8404732333333333,
+        "p50_ms": 0.475,
+        "p90_ms": 1.815,
+        "p95_ms": 2.559,
+        "p99_ms": 5.823,
+        "p999_ms": 10.751,
+        "max_ms": 19.566
+      }
+    }
+  },
+  "budget_measured_ms": 5.823,
+  "pass_local": true,
+  "server": {
+    "pid": 1221960,
+    "rss_start_kib": 23732,
+    "rss_max_kib": 23976,
+    "rss_end_kib": 23788,
+    "cpu_seconds": 9,
+    "cpu_util": 0.1499875098551114
+  },
+  "client_dropped": 0,
+  "client_max_inflight": 10,
+  "client_go": "go1.27.1",
+  "client_gomaxprocs": 2
+}

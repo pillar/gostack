@@ -1,0 +1,135 @@
+{
+  "label": "local, not acceptance",
+  "scenario": "agent_runs",
+  "description": "POST /v1/agent/runs (bench.three_steps, Idempotency-Key, 2% replays); HTTP create judged with the §13 FULL P99; afterwards drain and report created-\u003esucceeded latency (candidate P95\u003c=2s), throughput, lost/duplicate runs",
+  "budget": {
+    "prd": "§13 FULL 同步写 (HTTP 创建); 端到端为候选",
+    "target_rps": 10,
+    "percentile": 0.99,
+    "limit_ms": 150,
+    "max_error_rate": 0.001
+  },
+  "offered_rps": 10,
+  "warmup_s": 15,
+  "steady_s": 60,
+  "started_at": "2026-11-26T15:54:34.84187444+08:00",
+  "scheduled": 600,
+  "completed": 600,
+  "achieved_rps": 10,
+  "ok": 600,
+  "expected_rejections": 0,
+  "errors": 0,
+  "error_rate": 0,
+  "error_kinds": {},
+  "latency_corrected": {
+    "count": 600,
+    "min_ms": 0.871,
+    "mean_ms": 4.15403,
+    "p50_ms": 3.727,
+    "p90_ms": 5.535,
+    "p95_ms": 7.327,
+    "p99_ms": 10.687,
+    "p999_ms": 12.735,
+    "max_ms": 14.127
+  },
+  "latency_service": {
+    "count": 600,
+    "min_ms": 0.847,
+    "mean_ms": 4.1126450000000006,
+    "p50_ms": 3.711,
+    "p90_ms": 5.439,
+    "p95_ms": 7.071,
+    "p99_ms": 10.559,
+    "p999_ms": 12.735,
+    "max_ms": 13.853
+  },
+  "client_schedule_lag": {
+    "count": 600,
+    "min_ms": 0,
+    "mean_ms": 0.008616666666666667,
+    "p50_ms": 0,
+    "p90_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0.269,
+    "p999_ms": 0.819,
+    "max_ms": 1.824
+  },
+  "ops": {
+    "agent_create": {
+      "count": 586,
+      "ok": 586,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 586,
+        "min_ms": 2.858,
+        "mean_ms": 4.222682593856655,
+        "p50_ms": 3.743,
+        "p90_ms": 5.567,
+        "p95_ms": 7.423,
+        "p99_ms": 10.687,
+        "p999_ms": 12.735,
+        "max_ms": 14.127
+      }
+    },
+    "agent_create_replay": {
+      "count": 14,
+      "ok": 14,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 14,
+        "min_ms": 0.871,
+        "mean_ms": 1.2804285714285712,
+        "p50_ms": 1.031,
+        "p90_ms": 1.527,
+        "p95_ms": 1.527,
+        "p99_ms": 3.901,
+        "p999_ms": 3.901,
+        "max_ms": 3.901
+      }
+    }
+  },
+  "budget_measured_ms": 10.687,
+  "pass_local": true,
+  "server": {
+    "pid": 1207197,
+    "rss_start_kib": 37280,
+    "rss_max_kib": 37324,
+    "rss_end_kib": 37324,
+    "cpu_seconds": 3,
+    "cpu_util": 0.05007568259396308
+  },
+  "client_dropped": 0,
+  "client_max_inflight": 1,
+  "claim_replays_ok": 19,
+  "client_go": "go1.27.1",
+  "client_gomaxprocs": 2,
+  "extra": {
+    "agent": {
+      "created_201": 731,
+      "drain_s": 0.512968696,
+      "drained": true,
+      "duplicates": 0,
+      "e2e_budget": "候选，非 PRD: P95 \u003c= 2000 ms",
+      "e2e_created_to_finished": {
+        "count": 586,
+        "min_ms": 18,
+        "mean_ms": 260.29180887372013,
+        "p50_ms": 266.239,
+        "p90_ms": 446.463,
+        "p95_ms": 489.471,
+        "p99_ms": 520.191,
+        "p999_ms": 536.575,
+        "max_ms": 537
+      },
+      "e2e_p95_ms": 489.471,
+      "found": 731,
+      "lost": 0,
+      "not_succeeded": 0,
+      "runs_per_s_completed": 9.712277910368602,
+      "steady_runs": 586,
+      "tag": "dn4zbbimwpi1-0"
+    }
+  }
+}

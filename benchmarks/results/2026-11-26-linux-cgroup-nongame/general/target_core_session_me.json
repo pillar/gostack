@@ -1,0 +1,90 @@
+{
+  "label": "local, not acceptance",
+  "scenario": "core_session_me",
+  "description": "GET /v1/auth/me with a seeded web session cookie (session+user join; no idle-refresh write)",
+  "budget": {
+    "prd": "§13 索引点查",
+    "target_rps": 500,
+    "percentile": 0.99,
+    "limit_ms": 50,
+    "max_error_rate": 0.001
+  },
+  "offered_rps": 500,
+  "warmup_s": 15,
+  "steady_s": 60,
+  "started_at": "2026-11-26T15:44:33.746273521+08:00",
+  "scheduled": 30000,
+  "completed": 30000,
+  "achieved_rps": 500,
+  "ok": 30000,
+  "expected_rejections": 0,
+  "errors": 0,
+  "error_rate": 0,
+  "error_kinds": {},
+  "latency_corrected": {
+    "count": 30000,
+    "min_ms": 0.317,
+    "mean_ms": 1.0988110999999998,
+    "p50_ms": 0.591,
+    "p90_ms": 2.239,
+    "p95_ms": 3.327,
+    "p99_ms": 8.383,
+    "p999_ms": 15.807,
+    "max_ms": 21.879
+  },
+  "latency_service": {
+    "count": 30000,
+    "min_ms": 0.314,
+    "mean_ms": 1.0790166666666667,
+    "p50_ms": 0.583,
+    "p90_ms": 2.191,
+    "p95_ms": 3.199,
+    "p99_ms": 7.839,
+    "p999_ms": 15.551,
+    "max_ms": 21.866
+  },
+  "client_schedule_lag": {
+    "count": 30000,
+    "min_ms": 0,
+    "mean_ms": 0.0129949,
+    "p50_ms": 0,
+    "p90_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0.351,
+    "p999_ms": 2.383,
+    "max_ms": 8.382
+  },
+  "ops": {
+    "me_session": {
+      "count": 30000,
+      "ok": 30000,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 30000,
+        "min_ms": 0.317,
+        "mean_ms": 1.0988110999999998,
+        "p50_ms": 0.591,
+        "p90_ms": 2.239,
+        "p95_ms": 3.327,
+        "p99_ms": 8.383,
+        "p999_ms": 15.807,
+        "max_ms": 21.879
+      }
+    }
+  },
+  "budget_measured_ms": 8.383,
+  "pass_local": true,
+  "server": {
+    "pid": 1207197,
+    "rss_start_kib": 29688,
+    "rss_max_kib": 29760,
+    "rss_end_kib": 29760,
+    "cpu_seconds": 12,
+    "cpu_util": 0.19998360691044373
+  },
+  "client_dropped": 0,
+  "client_max_inflight": 11,
+  "client_go": "go1.27.1",
+  "client_gomaxprocs": 2
+}

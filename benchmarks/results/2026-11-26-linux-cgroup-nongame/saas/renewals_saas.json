@@ -1,0 +1,11 @@
+{
+  "budget": "候选，非 PRD: 全部续费完成且不少于 50 次/s",
+  "first_to_last_s": 16.547,
+  "pass_local": true,
+  "renewal_debits": 2000,
+  "renewals_due": 2000,
+  "renewals_per_s": 120.86783102677222,
+  "renewed": 2000,
+  "scenario": "saas_renewals",
+  "waited_s": 16.589522222
+}

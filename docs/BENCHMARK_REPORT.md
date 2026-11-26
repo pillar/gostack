@@ -142,7 +142,7 @@ macOS 的 `fsync(2)` 不刷新磁盘写缓存，所以**本机所有 FULL 写场
 
 **与 PRD 正式验收的差距**：cgroup 模拟而非真实 1C1G 机器（无独立的 page cache 与内核开销隔离；`MemoryMax` 计入页缓存）；压测客户端与服务同机；稳态 60 s 而非 10 min，未做 24 h 稳定性与 30 min 长连接保持；无 TLS/反向代理；共享主机上有其他负载。
 
-## 9. 通用（非游戏）场景套件（仅方法；**Linux cgroup 结果待测**）
+## 9. 通用（非游戏）场景套件（方法；Linux 结果见 §11）
 
 §3/§8 的场景全部走 GameKit 端点（PRD §13 的通用预算也是用游戏端点测的）。通用套件改用核心模块与 WebKit/AgentKit 端点，本节只描述方法，**尚无 Linux 数据**；本机冒烟只证明工具可运行，不作为结果提交。
 
@@ -169,7 +169,7 @@ macOS 的 `fsync(2)` 不刷新磁盘写缓存，所以**本机所有 FULL 写场
 - **运行**：`SUITE=general benchmarks/scripts/run_linux_cgroup.sh`（服务端 cgroup 1C1G 近似，非交互，退出时停止服务单元；目录需含 `gsapp` 与 `bench-general.yaml`）；本机 `SUITE=general benchmarks/scripts/run_local.sh`。两个脚本默认 `SUITE=all`（先游戏后通用）。`gsreport` 会输出通用场景行、`core_login`/`agent_runs` 饱和行和 AgentKit 端到端表。
 - **局限**：所有通用场景共用一个启用 web+agent 的服务进程（核心场景运行时 kit 空闲，但 2 个队列 worker 仍在轮询）；登录饱和点取决于 CPU 型号与 Argon2id 参数，必须在目标 CPU 上测；agent 端到端从服务端时间戳计算，不含客户端轮询；Linux 结果尚未产生，§8 的结论不覆盖这些场景。
 
-## 10. MaaS 与 SaaS 套件（仅方法；**Linux cgroup 结果待测**）
+## 10. MaaS 与 SaaS 套件（方法；Linux 结果见 §11）
 
 本节只描述方法，**尚无 Linux 数据**；本机冒烟只证明工具可运行，不作为结果提交。两个套件的服务端都是 `cmd/example`，配置分别为 `benchmarks/config/bench-maas.yaml`（`kits: [maas]`）和 `bench-saas.yaml`（`kits: [saas]`），均为 `synchronous: FULL`、队列 2 个 worker。
 
@@ -215,6 +215,48 @@ macOS 的 `fsync(2)` 不刷新磁盘写缓存，所以**本机所有 FULL 写场
 - 续费吞吐测量包含服务启动后第一个轮询间隔，且只覆盖余额充足的路径（不覆盖 `past_due` 重试）。
 - 并发长流只观察 200 条，没有搜索上限。
 - MaaS 只覆盖 chat；embeddings、断连计费路径、上游故障路径未压测。
+
+## 11. 非游戏套件 Linux cgroup 1C1G 近似结果（2026-11-26，**近似，不是正式 A10 验收**）
+
+环境与 §8 相同（同一台共享云主机，2 vCPU AMD EPYC 9754，ext4 云盘；服务端 `CPUQuota=100%`、`MemoryMax=1G`、`GOMAXPROCS=1`、`GOMEMLIMIT=900MiB`；客户端同机另一 cgroup，1 核）。fsync p50 1.6 ms、p99 3.6 ms。每场景预热 15 s + 稳态 60 s。GoStack commit `2f1eedf`。脚本：`SUITE=general|maas|saas benchmarks/scripts/run_linux_cgroup.sh`；原始结果：`benchmarks/results/2026-11-26-linux-cgroup-nongame/{general,maas,saas}/`（主机健康日志含该主机其他服务名称，未提交）。表格由 `gsreport` 生成后摘录。"候选"表示 PRD 没有对应数字、由本仓库提出的目标。
+
+| 场景 | 目标（来源） | 实测 | 服务端 RSS 峰值 / CPU | 结果 |
+|---|---|---|---|---|
+| core_apikey_read | 500 RPS，P99 ≤50 ms（§13 点查） | P99 6.3 ms | 28 MiB / 17% | 通过 |
+| core_session_me | 500 RPS，P99 ≤50 ms（§13 点查） | P99 8.4 ms | 29 MiB / 20% | 通过 |
+| core_billing_full | 100 RPS，P99 ≤150 ms（§13 FULL 写） | P99 19.6 ms | 35 MiB / 20% | 通过 |
+| core_login（Argon2id m=19 MiB,t=2） | 10 RPS，P99 ≤500 ms（候选） | P99 39.9 ms | 73 MiB / 27% | 通过 |
+| web_public_page | 500 RPS，P99 ≤50 ms（§13 点查） | P99 7.4 ms | 50 MiB / 28% | 通过 |
+| web_public_304 | 500 RPS，P99 ≤50 ms（§13 点查） | P99 6.4 ms | 50 MiB / 30% | 通过 |
+| web_sitemap（1000 URL） | 20 RPS，P99 ≤200 ms（候选） | P99 33.0 ms | 51 MiB / 42% | 通过 |
+| web_editor_write（创建 + 发布） | 50 次/s，P99 ≤150 ms（§13 FULL 限值） | P99 15.3 ms | 36 MiB / 13% | 通过 |
+| web_order_pay（下单 + 支付） | 20 次/s，P99 ≤300 ms（候选） | P99 25.7 ms | 36 MiB / 8% | 通过 |
+| agent_runs（HTTP 创建） | 10 RPS，P99 ≤150 ms（§13 FULL） | P99 10.7 ms；端到端 P50/P95 266/489 ms（候选 P95 ≤2 s） | 36 MiB / 5% | 通过 |
+| saas_mix（读 80 / 写 20） | 200 RPS，P99 ≤150 ms（候选） | P99 107.5 ms，P99.9 254 ms，max 533 ms | 51 MiB / 45% | 通过（尾部偏高，见下） |
+| maas_models | 500 RPS，P99 ≤50 ms（§13 点查） | P99 5.8 ms | 23 MiB / 15% | 通过 |
+| maas_chat（上游 50 ms） | 50 RPS，网关开销 P99 ≤50 ms（候选） | 开销 P50/P99 18.1/31.4 ms | 32 MiB / 17% | 通过 |
+| maas_stream（上游 20×50 ms） | 20 RPS，网关开销 P99 ≤50 ms（候选） | 开销 P50/P99 24.0/40.4 ms | 34 MiB / 10% | 通过 |
+| maas 并发长流 | 200 条 60 s 流同时在线，0 错误，RSS ≤256 MiB（候选） | 200/200 完成，0 错误 | 52 MiB / 11% | 通过 |
+| saas_reads | 500 RPS，P99 ≤50 ms（§13 点查） | P99 7.3 ms | 44 MiB / 28% | 通过 |
+| saas_writes（邀请 + 接受 / 改角色） | 50 次/s，P99 ≤150 ms（§13 FULL 限值） | P99 12.2 ms | 43 MiB / 10% | 通过 |
+| saas_renewals | 2000 个到期订阅全部续费，≥50 次/s（候选） | 2000/2000，16.6 s，121 次/s | — | 通过 |
+
+所有场景错误率 0。
+
+**饱和点（1 核）**：
+- 登录：最高通过 30 RPS；37 RPS 时 P99 2.3 s、CPU 90%。Argon2id 是 1C1G 上登录容量的硬上限：峰值登录高于约 30 次/s 需要更多 CPU 或更低的哈希参数（参数是安全取舍，不应为压测下调）。
+- AgentKit：最高通过 34 runs/s；51 runs/s 时 HTTP 创建 P99 仍只有 22 ms，但端到端 P95 7.3 s，瓶颈是 2 个队列 worker + 500 ms 轮询，而不是 CPU（25%）。
+
+**运行后核对（全部 ok）**：
+- general：billing 对账 0 差异；2291 个已支付订单每个恰好一次结算；3957 个 run 全部 succeeded 且各 3 步；4221 个编辑页面全部发布；无 dead 任务。
+- maas：billing 对账 0 差异；用量行全部 succeeded/settled，无 pending/reconciling；每租户用量费用 = 账本结算；无未关闭预留。
+- saas：billing 对账 0 差异；2000 个续费订阅各恰好一次扣款；3000 个订阅每期恰好一次扣款；无到期未续订阅；所有组织都有 owner；无 dead 任务。
+
+**观察**：
+- saas_mix 的 P99 107 ms 明显高于其中单项（单项 P99 均 ≤33 ms）：sitemap（每次 1000 URL）与 FULL 写在同一个 CPU 上交错时排队。仍在候选目标内，但这是 1 核上最先吃紧的组合。
+- MaaS 网关开销在 Linux 上 P50 18 ms（macOS 冒烟 4 ms）：每个付费请求 4 次 FULL 提交（预留、用量行、结算、更新行），加上假上游、客户端与服务端共用 2 个 vCPU。减少提交次数需要 billing 提供事务级 API（见 `docs/api/maas.md`）。
+
+**局限**：与 §8 相同（cgroup 模拟、客户端同机、60 s 稳态、共享主机）；MaaS 的假上游也在同机；MaaS 未压测 embeddings、断连计费与上游故障路径；SaaS 续费只测了余额充足的情况；未做 Scale profile。
 
 ## 6. 复现
 

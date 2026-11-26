@@ -1,0 +1,124 @@
+{
+  "label": "local, not acceptance",
+  "scenario": "saas_reads",
+  "description": "session reads: GET /v1/orgs/{org}/entitlements 40 / members 30 / subscription 30 (membership check + point reads); 1000 orgs x 5 members",
+  "budget": {
+    "prd": "§13 索引点查",
+    "target_rps": 500,
+    "percentile": 0.99,
+    "limit_ms": 50,
+    "max_error_rate": 0.001
+  },
+  "offered_rps": 500,
+  "warmup_s": 15,
+  "steady_s": 60,
+  "started_at": "2026-11-26T16:09:06.307385558+08:00",
+  "scheduled": 30000,
+  "completed": 30000,
+  "achieved_rps": 500,
+  "ok": 30000,
+  "expected_rejections": 0,
+  "errors": 0,
+  "error_rate": 0,
+  "error_kinds": {},
+  "latency_corrected": {
+    "count": 30000,
+    "min_ms": 0.478,
+    "mean_ms": 1.2227482666666667,
+    "p50_ms": 0.775,
+    "p90_ms": 2.383,
+    "p95_ms": 3.087,
+    "p99_ms": 7.295,
+    "p999_ms": 15.615,
+    "max_ms": 36.87
+  },
+  "latency_service": {
+    "count": 30000,
+    "min_ms": 0.471,
+    "mean_ms": 1.2048610666666666,
+    "p50_ms": 0.767,
+    "p90_ms": 2.367,
+    "p95_ms": 3.039,
+    "p99_ms": 6.975,
+    "p999_ms": 14.847,
+    "max_ms": 35.363
+  },
+  "client_schedule_lag": {
+    "count": 30000,
+    "min_ms": 0,
+    "mean_ms": 0.0116231,
+    "p50_ms": 0,
+    "p90_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0.297,
+    "p999_ms": 1.951,
+    "max_ms": 7.432
+  },
+  "ops": {
+    "saas_entitlements": {
+      "count": 11917,
+      "ok": 11917,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 11917,
+        "min_ms": 0.479,
+        "mean_ms": 1.2097462448602836,
+        "p50_ms": 0.779,
+        "p90_ms": 2.383,
+        "p95_ms": 2.975,
+        "p99_ms": 6.975,
+        "p999_ms": 15.103,
+        "max_ms": 32.846
+      }
+    },
+    "saas_members": {
+      "count": 9108,
+      "ok": 9108,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 9108,
+        "min_ms": 0.478,
+        "mean_ms": 1.2125727931488801,
+        "p50_ms": 0.755,
+        "p90_ms": 2.383,
+        "p95_ms": 3.119,
+        "p99_ms": 7.359,
+        "p999_ms": 17.023,
+        "max_ms": 36.87
+      }
+    },
+    "saas_subscription": {
+      "count": 8975,
+      "ok": 8975,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 8975,
+        "min_ms": 0.493,
+        "mean_ms": 1.2503386072423397,
+        "p50_ms": 0.787,
+        "p90_ms": 2.383,
+        "p95_ms": 3.391,
+        "p99_ms": 7.487,
+        "p999_ms": 15.551,
+        "max_ms": 31.685
+      }
+    }
+  },
+  "budget_measured_ms": 7.295,
+  "pass_local": true,
+  "server": {
+    "pid": 1225761,
+    "rss_start_kib": 39076,
+    "rss_max_kib": 45292,
+    "rss_end_kib": 45020,
+    "cpu_seconds": 17,
+    "cpu_util": 0.2833124396500309
+  },
+  "client_dropped": 0,
+  "client_max_inflight": 12,
+  "client_go": "go1.27.1",
+  "client_gomaxprocs": 2
+}

@@ -1,0 +1,244 @@
+{
+  "label": "local, not acceptance",
+  "scenario": "saas_mix",
+  "description": "reads 80% (account 20, me 20, page 25, page 304 10, sitemap 5) / writes 20% (debit 8, reserve+settle 4, editor write 3, order+pay 5); candidate, not PRD",
+  "budget": {
+    "prd": "候选，非 PRD: SaaS 80/20 混合",
+    "target_rps": 200,
+    "percentile": 0.99,
+    "limit_ms": 150,
+    "max_error_rate": 0.001
+  },
+  "offered_rps": 200,
+  "warmup_s": 15,
+  "steady_s": 60,
+  "started_at": "2026-11-26T15:55:50.797777742+08:00",
+  "scheduled": 12000,
+  "completed": 12000,
+  "achieved_rps": 200,
+  "ok": 12000,
+  "expected_rejections": 0,
+  "errors": 0,
+  "error_rate": 0,
+  "error_kinds": {},
+  "latency_corrected": {
+    "count": 12000,
+    "min_ms": 0.353,
+    "mean_ms": 13.758699,
+    "p50_ms": 3.375,
+    "p90_ms": 37.887,
+    "p95_ms": 55.295,
+    "p99_ms": 107.519,
+    "p999_ms": 253.951,
+    "max_ms": 533.042
+  },
+  "latency_service": {
+    "count": 12000,
+    "min_ms": 0.346,
+    "mean_ms": 13.684387666666668,
+    "p50_ms": 3.327,
+    "p90_ms": 37.631,
+    "p95_ms": 55.295,
+    "p99_ms": 107.007,
+    "p999_ms": 253.951,
+    "max_ms": 533.012
+  },
+  "client_schedule_lag": {
+    "count": 12000,
+    "min_ms": 0,
+    "mean_ms": 0.05158833333333333,
+    "p50_ms": 0,
+    "p90_ms": 0.014,
+    "p95_ms": 0.214,
+    "p99_ms": 1.367,
+    "p999_ms": 2.975,
+    "max_ms": 5.173
+  },
+  "ops": {
+    "acct_get": {
+      "count": 2442,
+      "ok": 2442,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 2442,
+        "min_ms": 0.353,
+        "mean_ms": 8.294727272727272,
+        "p50_ms": 0.843,
+        "p90_ms": 25.087,
+        "p95_ms": 40.191,
+        "p99_ms": 80.895,
+        "p999_ms": 181.247,
+        "max_ms": 263.449
+      }
+    },
+    "debit": {
+      "count": 896,
+      "ok": 896,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 896,
+        "min_ms": 2.303,
+        "mean_ms": 13.43235825892857,
+        "p50_ms": 5.471,
+        "p90_ms": 31.999,
+        "p95_ms": 48.639,
+        "p99_ms": 93.183,
+        "p999_ms": 173.055,
+        "max_ms": 182.402
+      }
+    },
+    "debit_replay": {
+      "count": 15,
+      "ok": 15,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 15,
+        "min_ms": 0.615,
+        "mean_ms": 15.128333333333334,
+        "p50_ms": 5.247,
+        "p90_ms": 59.391,
+        "p95_ms": 59.391,
+        "p99_ms": 66.034,
+        "p999_ms": 66.034,
+        "max_ms": 66.034
+      }
+    },
+    "editor_write": {
+      "count": 374,
+      "ok": 374,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 374,
+        "min_ms": 5.147,
+        "mean_ms": 26.36955614973262,
+        "p50_ms": 10.687,
+        "p90_ms": 53.247,
+        "p95_ms": 77.823,
+        "p99_ms": 242.687,
+        "p999_ms": 464.077,
+        "max_ms": 464.077
+      }
+    },
+    "me_session": {
+      "count": 2334,
+      "ok": 2334,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 2334,
+        "min_ms": 0.393,
+        "mean_ms": 8.626458440445587,
+        "p50_ms": 0.911,
+        "p90_ms": 26.367,
+        "p95_ms": 40.191,
+        "p99_ms": 71.167,
+        "p999_ms": 172.031,
+        "max_ms": 253.523
+      }
+    },
+    "order_pay": {
+      "count": 642,
+      "ok": 642,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 642,
+        "min_ms": 10.858,
+        "mean_ms": 39.25619626168224,
+        "p50_ms": 25.343,
+        "p90_ms": 76.799,
+        "p95_ms": 119.295,
+        "p99_ms": 244.735,
+        "p999_ms": 313.343,
+        "max_ms": 533.042
+      }
+    },
+    "page": {
+      "count": 3034,
+      "ok": 3034,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 3034,
+        "min_ms": 0.518,
+        "mean_ms": 8.994863546473303,
+        "p50_ms": 1.095,
+        "p90_ms": 25.471,
+        "p95_ms": 40.703,
+        "p99_ms": 83.455,
+        "p999_ms": 199.679,
+        "max_ms": 259.254
+      }
+    },
+    "page_304": {
+      "count": 1212,
+      "ok": 1212,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 1212,
+        "min_ms": 0.531,
+        "mean_ms": 8.266997524752474,
+        "p50_ms": 1.031,
+        "p90_ms": 25.471,
+        "p95_ms": 37.631,
+        "p99_ms": 77.311,
+        "p999_ms": 140.287,
+        "max_ms": 157.107
+      }
+    },
+    "reserve_settle": {
+      "count": 445,
+      "ok": 445,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 445,
+        "min_ms": 5.686,
+        "mean_ms": 26.81651235955056,
+        "p50_ms": 11.583,
+        "p90_ms": 66.047,
+        "p95_ms": 87.039,
+        "p99_ms": 207.871,
+        "p999_ms": 297.665,
+        "max_ms": 297.665
+      }
+    },
+    "sitemap": {
+      "count": 606,
+      "ok": 606,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 606,
+        "min_ms": 22.301,
+        "mean_ms": 46.44246699669967,
+        "p50_ms": 37.119,
+        "p90_ms": 75.263,
+        "p95_ms": 96.255,
+        "p99_ms": 141.311,
+        "p999_ms": 303.103,
+        "max_ms": 401.577
+      }
+    }
+  },
+  "budget_measured_ms": 107.519,
+  "pass_local": true,
+  "server": {
+    "pid": 1207197,
+    "rss_start_kib": 33988,
+    "rss_max_kib": 51804,
+    "rss_end_kib": 36108,
+    "cpu_seconds": 27,
+    "cpu_util": 0.44961275993504496
+  },
+  "client_dropped": 0,
+  "client_max_inflight": 40,
+  "claim_replays_ok": 17,
+  "client_go": "go1.27.1",
+  "client_gomaxprocs": 2
+}

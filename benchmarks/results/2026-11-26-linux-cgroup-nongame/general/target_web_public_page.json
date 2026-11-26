@@ -1,0 +1,90 @@
+{
+  "label": "local, not acceptance",
+  "scenario": "web_public_page",
+  "description": "GET /v1/web/public/{site}/pages/{slug} anonymous, no If-None-Match (site + page/revision join, ~2.4 KiB JSON); 10 sites x 1000 pages",
+  "budget": {
+    "prd": "§13 索引点查",
+    "target_rps": 500,
+    "percentile": 0.99,
+    "limit_ms": 50,
+    "max_error_rate": 0.001
+  },
+  "offered_rps": 500,
+  "warmup_s": 15,
+  "steady_s": 60,
+  "started_at": "2026-11-26T15:48:18.976939351+08:00",
+  "scheduled": 30000,
+  "completed": 30000,
+  "achieved_rps": 500,
+  "ok": 30000,
+  "expected_rejections": 0,
+  "errors": 0,
+  "error_rate": 0,
+  "error_kinds": {},
+  "latency_corrected": {
+    "count": 30000,
+    "min_ms": 0.484,
+    "mean_ms": 1.2560745666666666,
+    "p50_ms": 0.791,
+    "p90_ms": 2.623,
+    "p95_ms": 3.231,
+    "p99_ms": 7.359,
+    "p999_ms": 16.063,
+    "max_ms": 70.621
+  },
+  "latency_service": {
+    "count": 30000,
+    "min_ms": 0.481,
+    "mean_ms": 1.2337218666666667,
+    "p50_ms": 0.783,
+    "p90_ms": 2.575,
+    "p95_ms": 3.103,
+    "p99_ms": 6.911,
+    "p999_ms": 15.871,
+    "max_ms": 69.873
+  },
+  "client_schedule_lag": {
+    "count": 30000,
+    "min_ms": 0,
+    "mean_ms": 0.0162928,
+    "p50_ms": 0,
+    "p90_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0.551,
+    "p999_ms": 2.095,
+    "max_ms": 5.541
+  },
+  "ops": {
+    "page": {
+      "count": 30000,
+      "ok": 30000,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 30000,
+        "min_ms": 0.484,
+        "mean_ms": 1.2560745666666666,
+        "p50_ms": 0.791,
+        "p90_ms": 2.623,
+        "p95_ms": 3.231,
+        "p99_ms": 7.359,
+        "p999_ms": 16.063,
+        "max_ms": 70.621
+      }
+    }
+  },
+  "budget_measured_ms": 7.359,
+  "pass_local": true,
+  "server": {
+    "pid": 1207197,
+    "rss_start_kib": 44248,
+    "rss_max_kib": 51016,
+    "rss_end_kib": 51016,
+    "cpu_seconds": 17,
+    "cpu_util": 0.283312890254283
+  },
+  "client_dropped": 0,
+  "client_max_inflight": 22,
+  "client_go": "go1.27.1",
+  "client_gomaxprocs": 2
+}

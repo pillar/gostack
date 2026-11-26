@@ -1,0 +1,125 @@
+{
+  "label": "local, not acceptance",
+  "scenario": "core_billing_full",
+  "description": "billing FULL money path: 50% debit (1 commit, Idempotency-Key, 2% replays) / 50% reserve+settle (2 requests, 2 commits); rate = operations/s",
+  "budget": {
+    "prd": "§13 FULL 同步写",
+    "target_rps": 100,
+    "percentile": 0.99,
+    "limit_ms": 150,
+    "max_error_rate": 0.001
+  },
+  "offered_rps": 100,
+  "warmup_s": 15,
+  "steady_s": 60,
+  "started_at": "2026-11-26T15:45:48.848320824+08:00",
+  "scheduled": 6000,
+  "completed": 6000,
+  "achieved_rps": 100,
+  "ok": 6000,
+  "expected_rejections": 0,
+  "errors": 0,
+  "error_rate": 0,
+  "error_kinds": {},
+  "latency_corrected": {
+    "count": 6000,
+    "min_ms": 0.694,
+    "mean_ms": 5.5149565,
+    "p50_ms": 5.727,
+    "p90_ms": 7.743,
+    "p95_ms": 10.303,
+    "p99_ms": 19.583,
+    "p999_ms": 23.551,
+    "max_ms": 31.396
+  },
+  "latency_service": {
+    "count": 6000,
+    "min_ms": 0.681,
+    "mean_ms": 5.491583333333333,
+    "p50_ms": 5.695,
+    "p90_ms": 7.711,
+    "p95_ms": 10.303,
+    "p99_ms": 19.583,
+    "p999_ms": 23.551,
+    "max_ms": 31.382
+  },
+  "client_schedule_lag": {
+    "count": 6000,
+    "min_ms": 0,
+    "mean_ms": 0.0027431666666666668,
+    "p50_ms": 0,
+    "p90_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0.016,
+    "p999_ms": 0.631,
+    "max_ms": 1.473
+  },
+  "ops": {
+    "debit": {
+      "count": 2976,
+      "ok": 2976,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 2976,
+        "min_ms": 2.494,
+        "mean_ms": 3.6272923387096774,
+        "p50_ms": 3.247,
+        "p90_ms": 4.351,
+        "p95_ms": 5.599,
+        "p99_ms": 11.775,
+        "p999_ms": 14.847,
+        "max_ms": 21.64
+      }
+    },
+    "debit_replay": {
+      "count": 57,
+      "ok": 57,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 57,
+        "min_ms": 0.694,
+        "mean_ms": 0.996719298245614,
+        "p50_ms": 0.887,
+        "p90_ms": 0.999,
+        "p95_ms": 1.423,
+        "p99_ms": 1.735,
+        "p999_ms": 5.835,
+        "max_ms": 5.835
+      }
+    },
+    "reserve_settle": {
+      "count": 2967,
+      "ok": 2967,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 2967,
+        "min_ms": 4.761,
+        "mean_ms": 7.495147960903269,
+        "p50_ms": 6.655,
+        "p90_ms": 9.471,
+        "p95_ms": 14.143,
+        "p99_ms": 21.759,
+        "p999_ms": 24.319,
+        "max_ms": 31.396
+      }
+    }
+  },
+  "budget_measured_ms": 19.583,
+  "pass_local": true,
+  "server": {
+    "pid": 1207197,
+    "rss_start_kib": 35540,
+    "rss_max_kib": 35872,
+    "rss_end_kib": 35872,
+    "cpu_seconds": 12,
+    "cpu_util": 0.2000003340772247
+  },
+  "client_dropped": 0,
+  "client_max_inflight": 3,
+  "claim_replays_ok": 67,
+  "client_go": "go1.27.1",
+  "client_gomaxprocs": 2
+}

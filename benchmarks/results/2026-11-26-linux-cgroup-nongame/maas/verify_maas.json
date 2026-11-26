@@ -1,0 +1,120 @@
+{
+  "billing_reconcile_mismatches": 0,
+  "ok": true,
+  "per_tenant": {
+    "mt000": {
+      "Rows": 550,
+      "UsageCost": 550,
+      "Settled": 550,
+      "Status": {
+        "succeeded": 550
+      },
+      "BillingStates": {
+        "settled": 550
+      }
+    },
+    "mt001": {
+      "Rows": 557,
+      "UsageCost": 557,
+      "Settled": 557,
+      "Status": {
+        "succeeded": 557
+      },
+      "BillingStates": {
+        "settled": 557
+      }
+    },
+    "mt002": {
+      "Rows": 484,
+      "UsageCost": 484,
+      "Settled": 484,
+      "Status": {
+        "succeeded": 484
+      },
+      "BillingStates": {
+        "settled": 484
+      }
+    },
+    "mt003": {
+      "Rows": 520,
+      "UsageCost": 520,
+      "Settled": 520,
+      "Status": {
+        "succeeded": 520
+      },
+      "BillingStates": {
+        "settled": 520
+      }
+    },
+    "mt004": {
+      "Rows": 554,
+      "UsageCost": 554,
+      "Settled": 554,
+      "Status": {
+        "succeeded": 554
+      },
+      "BillingStates": {
+        "settled": 554
+      }
+    },
+    "mt005": {
+      "Rows": 594,
+      "UsageCost": 594,
+      "Settled": 594,
+      "Status": {
+        "succeeded": 594
+      },
+      "BillingStates": {
+        "settled": 594
+      }
+    },
+    "mt006": {
+      "Rows": 557,
+      "UsageCost": 557,
+      "Settled": 557,
+      "Status": {
+        "succeeded": 557
+      },
+      "BillingStates": {
+        "settled": 557
+      }
+    },
+    "mt007": {
+      "Rows": 551,
+      "UsageCost": 551,
+      "Settled": 551,
+      "Status": {
+        "succeeded": 551
+      },
+      "BillingStates": {
+        "settled": 551
+      }
+    },
+    "mt008": {
+      "Rows": 559,
+      "UsageCost": 559,
+      "Settled": 559,
+      "Status": {
+        "succeeded": 559
+      },
+      "BillingStates": {
+        "settled": 559
+      }
+    },
+    "mt009": {
+      "Rows": 524,
+      "UsageCost": 524,
+      "Settled": 524,
+      "Status": {
+        "succeeded": 524
+      },
+      "BillingStates": {
+        "settled": 524
+      }
+    }
+  },
+  "reservations_open": 0,
+  "tenants_usage_cost_ne_settled": 0,
+  "usage_rows_billing_reserved_uncertain_error": 0,
+  "usage_rows_pending_or_reconciling": 0
+}

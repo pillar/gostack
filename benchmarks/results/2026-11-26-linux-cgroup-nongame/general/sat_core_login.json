@@ -1,0 +1,921 @@
+{
+  "budget": {
+    "prd": "候选，非 PRD: 登录 Argon2id",
+    "target_rps": 10,
+    "percentile": 0.99,
+    "limit_ms": 500,
+    "max_error_rate": 0.001
+  },
+  "highest_passing_rps": 29.802322387695312,
+  "label": "local, not acceptance",
+  "mode": "saturation",
+  "scenario": "core_login",
+  "step_factor": 1.25,
+  "step_steady_s": 20,
+  "step_warmup_s": 5,
+  "steps": [
+    {
+      "label": "local, not acceptance",
+      "scenario": "core_login",
+      "description": "POST /v1/auth/login: Argon2id verify (m=19 MiB t=2 p=1, max_concurrent_hashes 2) + session insert (FULL); candidate, not PRD — use -sat for the sustainable rate",
+      "budget": {
+        "prd": "候选，非 PRD: 登录 Argon2id",
+        "target_rps": 10,
+        "percentile": 0.99,
+        "limit_ms": 500,
+        "max_error_rate": 0.001
+      },
+      "offered_rps": 5,
+      "warmup_s": 5,
+      "steady_s": 20,
+      "started_at": "2026-11-26T15:56:55.948958536+08:00",
+      "scheduled": 100,
+      "completed": 100,
+      "achieved_rps": 5,
+      "ok": 100,
+      "expected_rejections": 0,
+      "errors": 0,
+      "error_rate": 0,
+      "error_kinds": {},
+      "latency_corrected": {
+        "count": 100,
+        "min_ms": 27.626,
+        "mean_ms": 31.15036,
+        "p50_ms": 29.567,
+        "p90_ms": 36.351,
+        "p95_ms": 38.399,
+        "p99_ms": 47.871,
+        "p999_ms": 63.282,
+        "max_ms": 63.282
+      },
+      "latency_service": {
+        "count": 100,
+        "min_ms": 27.607,
+        "mean_ms": 31.0709,
+        "p50_ms": 29.439,
+        "p90_ms": 36.095,
+        "p95_ms": 38.399,
+        "p99_ms": 47.871,
+        "p999_ms": 63.259,
+        "max_ms": 63.259
+      },
+      "client_schedule_lag": {
+        "count": 100,
+        "min_ms": 0,
+        "mean_ms": 0,
+        "p50_ms": 0,
+        "p90_ms": 0,
+        "p95_ms": 0,
+        "p99_ms": 0,
+        "p999_ms": 0,
+        "max_ms": 0
+      },
+      "ops": {
+        "login": {
+          "count": 100,
+          "ok": 100,
+          "expected_rejections": 0,
+          "errors": 0,
+          "latency": {
+            "count": 100,
+            "min_ms": 27.626,
+            "mean_ms": 31.15036,
+            "p50_ms": 29.567,
+            "p90_ms": 36.351,
+            "p95_ms": 38.399,
+            "p99_ms": 47.871,
+            "p999_ms": 63.282,
+            "max_ms": 63.282
+          }
+        }
+      },
+      "budget_measured_ms": 47.871,
+      "pass_local": true,
+      "server": {
+        "pid": 1207197,
+        "rss_start_kib": 75168,
+        "rss_max_kib": 75168,
+        "rss_end_kib": 75168,
+        "cpu_seconds": 3,
+        "cpu_util": 0.15124284256582132
+      },
+      "client_dropped": 0,
+      "client_max_inflight": 1,
+      "client_go": "go1.27.1",
+      "client_gomaxprocs": 2
+    },
+    {
+      "label": "local, not acceptance",
+      "scenario": "core_login",
+      "description": "POST /v1/auth/login: Argon2id verify (m=19 MiB t=2 p=1, max_concurrent_hashes 2) + session insert (FULL); candidate, not PRD — use -sat for the sustainable rate",
+      "budget": {
+        "prd": "候选，非 PRD: 登录 Argon2id",
+        "target_rps": 10,
+        "percentile": 0.99,
+        "limit_ms": 500,
+        "max_error_rate": 0.001
+      },
+      "offered_rps": 6.25,
+      "warmup_s": 5,
+      "steady_s": 20,
+      "started_at": "2026-11-26T15:57:20.805123808+08:00",
+      "scheduled": 125,
+      "completed": 125,
+      "achieved_rps": 6.25,
+      "ok": 125,
+      "expected_rejections": 0,
+      "errors": 0,
+      "error_rate": 0,
+      "error_kinds": {},
+      "latency_corrected": {
+        "count": 125,
+        "min_ms": 27.732,
+        "mean_ms": 29.194448,
+        "p50_ms": 28.927,
+        "p90_ms": 30.719,
+        "p95_ms": 31.743,
+        "p99_ms": 34.303,
+        "p999_ms": 38.254,
+        "max_ms": 38.254
+      },
+      "latency_service": {
+        "count": 125,
+        "min_ms": 27.712,
+        "mean_ms": 29.127104,
+        "p50_ms": 28.799,
+        "p90_ms": 30.591,
+        "p95_ms": 31.487,
+        "p99_ms": 33.023,
+        "p999_ms": 38.235,
+        "max_ms": 38.235
+      },
+      "client_schedule_lag": {
+        "count": 125,
+        "min_ms": 0,
+        "mean_ms": 0,
+        "p50_ms": 0,
+        "p90_ms": 0,
+        "p95_ms": 0,
+        "p99_ms": 0,
+        "p999_ms": 0,
+        "max_ms": 0
+      },
+      "ops": {
+        "login": {
+          "count": 125,
+          "ok": 125,
+          "expected_rejections": 0,
+          "errors": 0,
+          "latency": {
+            "count": 125,
+            "min_ms": 27.732,
+            "mean_ms": 29.194448,
+            "p50_ms": 28.927,
+            "p90_ms": 30.719,
+            "p95_ms": 31.743,
+            "p99_ms": 34.303,
+            "p999_ms": 38.254,
+            "max_ms": 38.254
+          }
+        }
+      },
+      "budget_measured_ms": 34.303,
+      "pass_local": true,
+      "server": {
+        "pid": 1207197,
+        "rss_start_kib": 75168,
+        "rss_max_kib": 75168,
+        "rss_end_kib": 75168,
+        "cpu_seconds": 4,
+        "cpu_util": 0.2012557983253344
+      },
+      "client_dropped": 0,
+      "client_max_inflight": 1,
+      "client_go": "go1.27.1",
+      "client_gomaxprocs": 2
+    },
+    {
+      "label": "local, not acceptance",
+      "scenario": "core_login",
+      "description": "POST /v1/auth/login: Argon2id verify (m=19 MiB t=2 p=1, max_concurrent_hashes 2) + session insert (FULL); candidate, not PRD — use -sat for the sustainable rate",
+      "budget": {
+        "prd": "候选，非 PRD: 登录 Argon2id",
+        "target_rps": 10,
+        "percentile": 0.99,
+        "limit_ms": 500,
+        "max_error_rate": 0.001
+      },
+      "offered_rps": 7.8125,
+      "warmup_s": 5,
+      "steady_s": 20,
+      "started_at": "2026-11-26T15:57:45.820604927+08:00",
+      "scheduled": 156,
+      "completed": 156,
+      "achieved_rps": 7.8,
+      "ok": 156,
+      "expected_rejections": 0,
+      "errors": 0,
+      "error_rate": 0,
+      "error_kinds": {},
+      "latency_corrected": {
+        "count": 156,
+        "min_ms": 27.483,
+        "mean_ms": 30.287615384615382,
+        "p50_ms": 29.439,
+        "p90_ms": 33.023,
+        "p95_ms": 35.839,
+        "p99_ms": 41.727,
+        "p999_ms": 54.763,
+        "max_ms": 54.763
+      },
+      "latency_service": {
+        "count": 156,
+        "min_ms": 27.461,
+        "mean_ms": 30.218762820512822,
+        "p50_ms": 29.311,
+        "p90_ms": 32.639,
+        "p95_ms": 35.839,
+        "p99_ms": 41.727,
+        "p999_ms": 54.739,
+        "max_ms": 54.739
+      },
+      "client_schedule_lag": {
+        "count": 156,
+        "min_ms": 0,
+        "mean_ms": 0.008576923076923077,
+        "p50_ms": 0,
+        "p90_ms": 0,
+        "p95_ms": 0,
+        "p99_ms": 0.006,
+        "p999_ms": 1.178,
+        "max_ms": 1.178
+      },
+      "ops": {
+        "login": {
+          "count": 156,
+          "ok": 156,
+          "expected_rejections": 0,
+          "errors": 0,
+          "latency": {
+            "count": 156,
+            "min_ms": 27.483,
+            "mean_ms": 30.287615384615382,
+            "p50_ms": 29.439,
+            "p90_ms": 33.023,
+            "p95_ms": 35.839,
+            "p99_ms": 41.727,
+            "p999_ms": 54.763,
+            "max_ms": 54.763
+          }
+        }
+      },
+      "budget_measured_ms": 41.727,
+      "pass_local": true,
+      "server": {
+        "pid": 1207197,
+        "rss_start_kib": 75168,
+        "rss_max_kib": 75168,
+        "rss_end_kib": 75168,
+        "cpu_seconds": 4,
+        "cpu_util": 0.20125316708486482
+      },
+      "client_dropped": 0,
+      "client_max_inflight": 1,
+      "client_go": "go1.27.1",
+      "client_gomaxprocs": 2
+    },
+    {
+      "label": "local, not acceptance",
+      "scenario": "core_login",
+      "description": "POST /v1/auth/login: Argon2id verify (m=19 MiB t=2 p=1, max_concurrent_hashes 2) + session insert (FULL); candidate, not PRD — use -sat for the sustainable rate",
+      "budget": {
+        "prd": "候选，非 PRD: 登录 Argon2id",
+        "target_rps": 10,
+        "percentile": 0.99,
+        "limit_ms": 500,
+        "max_error_rate": 0.001
+      },
+      "offered_rps": 9.765625,
+      "warmup_s": 5,
+      "steady_s": 20,
+      "started_at": "2026-11-26T15:58:10.836514505+08:00",
+      "scheduled": 196,
+      "completed": 196,
+      "achieved_rps": 9.8,
+      "ok": 196,
+      "expected_rejections": 0,
+      "errors": 0,
+      "error_rate": 0,
+      "error_kinds": {},
+      "latency_corrected": {
+        "count": 196,
+        "min_ms": 26.915,
+        "mean_ms": 29.212561224489797,
+        "p50_ms": 28.927,
+        "p90_ms": 30.975,
+        "p95_ms": 32.127,
+        "p99_ms": 34.047,
+        "p999_ms": 36.876,
+        "max_ms": 36.876
+      },
+      "latency_service": {
+        "count": 196,
+        "min_ms": 26.894,
+        "mean_ms": 29.15925,
+        "p50_ms": 28.927,
+        "p90_ms": 30.847,
+        "p95_ms": 32.127,
+        "p99_ms": 33.791,
+        "p999_ms": 35.085,
+        "max_ms": 35.085
+      },
+      "client_schedule_lag": {
+        "count": 196,
+        "min_ms": 0,
+        "mean_ms": 0.0012142857142857142,
+        "p50_ms": 0,
+        "p90_ms": 0.001,
+        "p95_ms": 0.005,
+        "p99_ms": 0.022,
+        "p999_ms": 0.083,
+        "max_ms": 0.083
+      },
+      "ops": {
+        "login": {
+          "count": 196,
+          "ok": 196,
+          "expected_rejections": 0,
+          "errors": 0,
+          "latency": {
+            "count": 196,
+            "min_ms": 26.915,
+            "mean_ms": 29.212561224489797,
+            "p50_ms": 28.927,
+            "p90_ms": 30.975,
+            "p95_ms": 32.127,
+            "p99_ms": 34.047,
+            "p999_ms": 36.876,
+            "max_ms": 36.876
+          }
+        }
+      },
+      "budget_measured_ms": 34.047,
+      "pass_local": true,
+      "server": {
+        "pid": 1207197,
+        "rss_start_kib": 75172,
+        "rss_max_kib": 75172,
+        "rss_end_kib": 75172,
+        "cpu_seconds": 5,
+        "cpu_util": 0.24996627621228917
+      },
+      "client_dropped": 0,
+      "client_max_inflight": 1,
+      "client_go": "go1.27.1",
+      "client_gomaxprocs": 2
+    },
+    {
+      "label": "local, not acceptance",
+      "scenario": "core_login",
+      "description": "POST /v1/auth/login: Argon2id verify (m=19 MiB t=2 p=1, max_concurrent_hashes 2) + session insert (FULL); candidate, not PRD — use -sat for the sustainable rate",
+      "budget": {
+        "prd": "候选，非 PRD: 登录 Argon2id",
+        "target_rps": 10,
+        "percentile": 0.99,
+        "limit_ms": 500,
+        "max_error_rate": 0.001
+      },
+      "offered_rps": 12.20703125,
+      "warmup_s": 5,
+      "steady_s": 20,
+      "started_at": "2026-11-26T15:58:35.877268974+08:00",
+      "scheduled": 244,
+      "completed": 244,
+      "achieved_rps": 12.2,
+      "ok": 244,
+      "expected_rejections": 0,
+      "errors": 0,
+      "error_rate": 0,
+      "error_kinds": {},
+      "latency_corrected": {
+        "count": 244,
+        "min_ms": 27.035,
+        "mean_ms": 29.27075,
+        "p50_ms": 28.927,
+        "p90_ms": 30.975,
+        "p95_ms": 32.383,
+        "p99_ms": 37.375,
+        "p999_ms": 41.89,
+        "max_ms": 41.89
+      },
+      "latency_service": {
+        "count": 244,
+        "min_ms": 27.008,
+        "mean_ms": 29.220372950819673,
+        "p50_ms": 28.799,
+        "p90_ms": 30.719,
+        "p95_ms": 32.127,
+        "p99_ms": 37.375,
+        "p999_ms": 41.872,
+        "max_ms": 41.872
+      },
+      "client_schedule_lag": {
+        "count": 244,
+        "min_ms": 0,
+        "mean_ms": 0.005086065573770492,
+        "p50_ms": 0,
+        "p90_ms": 0,
+        "p95_ms": 0.005,
+        "p99_ms": 0.046,
+        "p999_ms": 0.689,
+        "max_ms": 0.689
+      },
+      "ops": {
+        "login": {
+          "count": 244,
+          "ok": 244,
+          "expected_rejections": 0,
+          "errors": 0,
+          "latency": {
+            "count": 244,
+            "min_ms": 27.035,
+            "mean_ms": 29.27075,
+            "p50_ms": 28.927,
+            "p90_ms": 30.975,
+            "p95_ms": 32.383,
+            "p99_ms": 37.375,
+            "p999_ms": 41.89,
+            "max_ms": 41.89
+          }
+        }
+      },
+      "budget_measured_ms": 37.375,
+      "pass_local": true,
+      "server": {
+        "pid": 1207197,
+        "rss_start_kib": 75172,
+        "rss_max_kib": 75172,
+        "rss_end_kib": 75172,
+        "cpu_seconds": 7,
+        "cpu_util": 0.3510409997280503
+      },
+      "client_dropped": 0,
+      "client_max_inflight": 1,
+      "client_go": "go1.27.1",
+      "client_gomaxprocs": 2
+    },
+    {
+      "label": "local, not acceptance",
+      "scenario": "core_login",
+      "description": "POST /v1/auth/login: Argon2id verify (m=19 MiB t=2 p=1, max_concurrent_hashes 2) + session insert (FULL); candidate, not PRD — use -sat for the sustainable rate",
+      "budget": {
+        "prd": "候选，非 PRD: 登录 Argon2id",
+        "target_rps": 10,
+        "percentile": 0.99,
+        "limit_ms": 500,
+        "max_error_rate": 0.001
+      },
+      "offered_rps": 15.2587890625,
+      "warmup_s": 5,
+      "steady_s": 20,
+      "started_at": "2026-11-26T15:59:00.917460558+08:00",
+      "scheduled": 305,
+      "completed": 305,
+      "achieved_rps": 15.25,
+      "ok": 305,
+      "expected_rejections": 0,
+      "errors": 0,
+      "error_rate": 0,
+      "error_kinds": {},
+      "latency_corrected": {
+        "count": 305,
+        "min_ms": 26.957,
+        "mean_ms": 29.472101639344263,
+        "p50_ms": 28.927,
+        "p90_ms": 31.359,
+        "p95_ms": 35.071,
+        "p99_ms": 39.679,
+        "p999_ms": 42.876,
+        "max_ms": 42.876
+      },
+      "latency_service": {
+        "count": 305,
+        "min_ms": 26.937,
+        "mean_ms": 29.426590163934428,
+        "p50_ms": 28.927,
+        "p90_ms": 31.231,
+        "p95_ms": 34.303,
+        "p99_ms": 39.423,
+        "p999_ms": 42.85,
+        "max_ms": 42.85
+      },
+      "client_schedule_lag": {
+        "count": 305,
+        "min_ms": 0,
+        "mean_ms": 0.0040032786885245905,
+        "p50_ms": 0,
+        "p90_ms": 0,
+        "p95_ms": 0,
+        "p99_ms": 0.01,
+        "p999_ms": 1.04,
+        "max_ms": 1.04
+      },
+      "ops": {
+        "login": {
+          "count": 305,
+          "ok": 305,
+          "expected_rejections": 0,
+          "errors": 0,
+          "latency": {
+            "count": 305,
+            "min_ms": 26.957,
+            "mean_ms": 29.472101639344263,
+            "p50_ms": 28.927,
+            "p90_ms": 31.359,
+            "p95_ms": 35.071,
+            "p99_ms": 39.679,
+            "p999_ms": 42.876,
+            "max_ms": 42.876
+          }
+        }
+      },
+      "budget_measured_ms": 39.679,
+      "pass_local": true,
+      "server": {
+        "pid": 1207197,
+        "rss_start_kib": 75172,
+        "rss_max_kib": 75172,
+        "rss_end_kib": 75172,
+        "cpu_seconds": 8,
+        "cpu_util": 0.400870439850896
+      },
+      "client_dropped": 0,
+      "client_max_inflight": 1,
+      "client_go": "go1.27.1",
+      "client_gomaxprocs": 2
+    },
+    {
+      "label": "local, not acceptance",
+      "scenario": "core_login",
+      "description": "POST /v1/auth/login: Argon2id verify (m=19 MiB t=2 p=1, max_concurrent_hashes 2) + session insert (FULL); candidate, not PRD — use -sat for the sustainable rate",
+      "budget": {
+        "prd": "候选，非 PRD: 登录 Argon2id",
+        "target_rps": 10,
+        "percentile": 0.99,
+        "limit_ms": 500,
+        "max_error_rate": 0.001
+      },
+      "offered_rps": 19.073486328125,
+      "warmup_s": 5,
+      "steady_s": 20,
+      "started_at": "2026-11-26T15:59:25.940817628+08:00",
+      "scheduled": 381,
+      "completed": 381,
+      "achieved_rps": 19.05,
+      "ok": 381,
+      "expected_rejections": 0,
+      "errors": 0,
+      "error_rate": 0,
+      "error_kinds": {},
+      "latency_corrected": {
+        "count": 381,
+        "min_ms": 26.833,
+        "mean_ms": 28.941538057742783,
+        "p50_ms": 28.415,
+        "p90_ms": 30.591,
+        "p95_ms": 31.871,
+        "p99_ms": 39.935,
+        "p999_ms": 44.818,
+        "max_ms": 44.818
+      },
+      "latency_service": {
+        "count": 381,
+        "min_ms": 26.814,
+        "mean_ms": 28.897259842519684,
+        "p50_ms": 28.415,
+        "p90_ms": 30.463,
+        "p95_ms": 31.871,
+        "p99_ms": 39.679,
+        "p999_ms": 44.784,
+        "max_ms": 44.784
+      },
+      "client_schedule_lag": {
+        "count": 381,
+        "min_ms": 0,
+        "mean_ms": 0.00773753280839895,
+        "p50_ms": 0,
+        "p90_ms": 0,
+        "p95_ms": 0,
+        "p99_ms": 0.008,
+        "p999_ms": 2.872,
+        "max_ms": 2.872
+      },
+      "ops": {
+        "login": {
+          "count": 381,
+          "ok": 381,
+          "expected_rejections": 0,
+          "errors": 0,
+          "latency": {
+            "count": 381,
+            "min_ms": 26.833,
+            "mean_ms": 28.941538057742783,
+            "p50_ms": 28.415,
+            "p90_ms": 30.591,
+            "p95_ms": 31.871,
+            "p99_ms": 39.935,
+            "p999_ms": 44.818,
+            "max_ms": 44.818
+          }
+        }
+      },
+      "budget_measured_ms": 39.935,
+      "pass_local": true,
+      "server": {
+        "pid": 1207197,
+        "rss_start_kib": 75172,
+        "rss_max_kib": 75176,
+        "rss_end_kib": 75176,
+        "cpu_seconds": 10,
+        "cpu_util": 0.5010698302109783
+      },
+      "client_dropped": 0,
+      "client_max_inflight": 1,
+      "client_go": "go1.27.1",
+      "client_gomaxprocs": 2
+    },
+    {
+      "label": "local, not acceptance",
+      "scenario": "core_login",
+      "description": "POST /v1/auth/login: Argon2id verify (m=19 MiB t=2 p=1, max_concurrent_hashes 2) + session insert (FULL); candidate, not PRD — use -sat for the sustainable rate",
+      "budget": {
+        "prd": "候选，非 PRD: 登录 Argon2id",
+        "target_rps": 10,
+        "percentile": 0.99,
+        "limit_ms": 500,
+        "max_error_rate": 0.001
+      },
+      "offered_rps": 23.84185791015625,
+      "warmup_s": 5,
+      "steady_s": 20,
+      "started_at": "2026-11-26T15:59:50.951506306+08:00",
+      "scheduled": 477,
+      "completed": 477,
+      "achieved_rps": 23.85,
+      "ok": 477,
+      "expected_rejections": 0,
+      "errors": 0,
+      "error_rate": 0,
+      "error_kinds": {},
+      "latency_corrected": {
+        "count": 477,
+        "min_ms": 26.696,
+        "mean_ms": 31.657123689727463,
+        "p50_ms": 29.183,
+        "p90_ms": 36.095,
+        "p95_ms": 38.911,
+        "p99_ms": 88.063,
+        "p999_ms": 168.812,
+        "max_ms": 168.812
+      },
+      "latency_service": {
+        "count": 477,
+        "min_ms": 26.674,
+        "mean_ms": 31.613704402515722,
+        "p50_ms": 29.183,
+        "p90_ms": 35.839,
+        "p95_ms": 38.655,
+        "p99_ms": 88.063,
+        "p999_ms": 167.732,
+        "max_ms": 167.732
+      },
+      "client_schedule_lag": {
+        "count": 477,
+        "min_ms": 0,
+        "mean_ms": 0.008308176100628931,
+        "p50_ms": 0,
+        "p90_ms": 0,
+        "p95_ms": 0,
+        "p99_ms": 0.192,
+        "p999_ms": 1.187,
+        "max_ms": 1.187
+      },
+      "ops": {
+        "login": {
+          "count": 477,
+          "ok": 477,
+          "expected_rejections": 0,
+          "errors": 0,
+          "latency": {
+            "count": 477,
+            "min_ms": 26.696,
+            "mean_ms": 31.657123689727463,
+            "p50_ms": 29.183,
+            "p90_ms": 36.095,
+            "p95_ms": 38.911,
+            "p99_ms": 88.063,
+            "p999_ms": 168.812,
+            "max_ms": 168.812
+          }
+        }
+      },
+      "budget_measured_ms": 88.063,
+      "pass_local": true,
+      "server": {
+        "pid": 1207197,
+        "rss_start_kib": 91716,
+        "rss_max_kib": 96576,
+        "rss_end_kib": 89080,
+        "cpu_seconds": 14,
+        "cpu_util": 0.7000238103648775
+      },
+      "client_dropped": 0,
+      "client_max_inflight": 4,
+      "client_go": "go1.27.1",
+      "client_gomaxprocs": 2
+    },
+    {
+      "label": "local, not acceptance",
+      "scenario": "core_login",
+      "description": "POST /v1/auth/login: Argon2id verify (m=19 MiB t=2 p=1, max_concurrent_hashes 2) + session insert (FULL); candidate, not PRD — use -sat for the sustainable rate",
+      "budget": {
+        "prd": "候选，非 PRD: 登录 Argon2id",
+        "target_rps": 10,
+        "percentile": 0.99,
+        "limit_ms": 500,
+        "max_error_rate": 0.001
+      },
+      "offered_rps": 29.802322387695312,
+      "warmup_s": 5,
+      "steady_s": 20,
+      "started_at": "2026-11-26T16:00:16.004225043+08:00",
+      "scheduled": 596,
+      "completed": 596,
+      "achieved_rps": 29.8,
+      "ok": 596,
+      "expected_rejections": 0,
+      "errors": 0,
+      "error_rate": 0,
+      "error_kinds": {},
+      "latency_corrected": {
+        "count": 596,
+        "min_ms": 26.932,
+        "mean_ms": 29.628192953020132,
+        "p50_ms": 28.671,
+        "p90_ms": 31.359,
+        "p95_ms": 35.327,
+        "p99_ms": 49.407,
+        "p999_ms": 62.975,
+        "max_ms": 64.158
+      },
+      "latency_service": {
+        "count": 596,
+        "min_ms": 26.915,
+        "mean_ms": 29.59052852348993,
+        "p50_ms": 28.671,
+        "p90_ms": 31.359,
+        "p95_ms": 35.071,
+        "p99_ms": 49.407,
+        "p999_ms": 62.975,
+        "max_ms": 63.585
+      },
+      "client_schedule_lag": {
+        "count": 596,
+        "min_ms": 0,
+        "mean_ms": 0.0067533557046979865,
+        "p50_ms": 0,
+        "p90_ms": 0,
+        "p95_ms": 0,
+        "p99_ms": 0.051,
+        "p999_ms": 0.955,
+        "max_ms": 1.05
+      },
+      "ops": {
+        "login": {
+          "count": 596,
+          "ok": 596,
+          "expected_rejections": 0,
+          "errors": 0,
+          "latency": {
+            "count": 596,
+            "min_ms": 26.932,
+            "mean_ms": 29.628192953020132,
+            "p50_ms": 28.671,
+            "p90_ms": 31.359,
+            "p95_ms": 35.327,
+            "p99_ms": 49.407,
+            "p999_ms": 62.975,
+            "max_ms": 64.158
+          }
+        }
+      },
+      "budget_measured_ms": 49.407,
+      "pass_local": true,
+      "server": {
+        "pid": 1207197,
+        "rss_start_kib": 89088,
+        "rss_max_kib": 111176,
+        "rss_end_kib": 89088,
+        "cpu_seconds": 16,
+        "cpu_util": 0.8000287265114785
+      },
+      "client_dropped": 0,
+      "client_max_inflight": 2,
+      "client_go": "go1.27.1",
+      "client_gomaxprocs": 2
+    },
+    {
+      "label": "local, not acceptance",
+      "scenario": "core_login",
+      "description": "POST /v1/auth/login: Argon2id verify (m=19 MiB t=2 p=1, max_concurrent_hashes 2) + session insert (FULL); candidate, not PRD — use -sat for the sustainable rate",
+      "budget": {
+        "prd": "候选，非 PRD: 登录 Argon2id",
+        "target_rps": 10,
+        "percentile": 0.99,
+        "limit_ms": 500,
+        "max_error_rate": 0.001
+      },
+      "offered_rps": 37.25290298461914,
+      "warmup_s": 5,
+      "steady_s": 20,
+      "started_at": "2026-11-26T16:00:41.056894437+08:00",
+      "scheduled": 745,
+      "completed": 745,
+      "achieved_rps": 37.25,
+      "ok": 745,
+      "expected_rejections": 0,
+      "errors": 0,
+      "error_rate": 0,
+      "error_kinds": {},
+      "latency_corrected": {
+        "count": 745,
+        "min_ms": 411.359,
+        "mean_ms": 1322.6868805369127,
+        "p50_ms": 1327.103,
+        "p90_ms": 2088.959,
+        "p95_ms": 2244.607,
+        "p99_ms": 2293.759,
+        "p999_ms": 2326.527,
+        "max_ms": 2367.563
+      },
+      "latency_service": {
+        "count": 745,
+        "min_ms": 411.341,
+        "mean_ms": 1322.621100671141,
+        "p50_ms": 1327.103,
+        "p90_ms": 2088.959,
+        "p95_ms": 2244.607,
+        "p99_ms": 2293.759,
+        "p999_ms": 2326.527,
+        "max_ms": 2367.548
+      },
+      "client_schedule_lag": {
+        "count": 745,
+        "min_ms": 0,
+        "mean_ms": 0.024106040268456374,
+        "p50_ms": 0,
+        "p90_ms": 0.001,
+        "p95_ms": 0.018,
+        "p99_ms": 0.827,
+        "p999_ms": 1.991,
+        "max_ms": 2.328
+      },
+      "ops": {
+        "login": {
+          "count": 745,
+          "ok": 745,
+          "expected_rejections": 0,
+          "errors": 0,
+          "latency": {
+            "count": 745,
+            "min_ms": 411.359,
+            "mean_ms": 1322.6868805369127,
+            "p50_ms": 1327.103,
+            "p90_ms": 2088.959,
+            "p95_ms": 2244.607,
+            "p99_ms": 2293.759,
+            "p999_ms": 2326.527,
+            "max_ms": 2367.563
+          }
+        }
+      },
+      "budget_measured_ms": 2293.759,
+      "pass_local": false,
+      "fail_reasons": [
+        "p99 2293.8ms \u003e 500ms"
+      ],
+      "server": {
+        "pid": 1207197,
+        "rss_start_kib": 93532,
+        "rss_max_kib": 132832,
+        "rss_end_kib": 95608,
+        "cpu_seconds": 20,
+        "cpu_util": 0.8971995803748576
+      },
+      "client_dropped": 0,
+      "client_max_inflight": 78,
+      "client_go": "go1.27.1",
+      "client_gomaxprocs": 2
+    }
+  ]
+}

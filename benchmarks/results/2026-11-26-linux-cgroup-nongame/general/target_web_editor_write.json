@@ -1,0 +1,90 @@
+{
+  "label": "local, not acceptance",
+  "scenario": "web_editor_write",
+  "description": "editor session (cookie + CSRF): POST create page (2 KiB) + POST publish = 2 requests, 2 FULL commits; rate = operations/s",
+  "budget": {
+    "prd": "§13 FULL 同步写 (P99 限值; 1 操作 = 2 次提交)",
+    "target_rps": 50,
+    "percentile": 0.99,
+    "limit_ms": 150,
+    "max_error_rate": 0.001
+  },
+  "offered_rps": 50,
+  "warmup_s": 15,
+  "steady_s": 60,
+  "started_at": "2026-11-26T15:52:04.674899908+08:00",
+  "scheduled": 3000,
+  "completed": 3000,
+  "achieved_rps": 50,
+  "ok": 3000,
+  "expected_rejections": 0,
+  "errors": 0,
+  "error_rate": 0,
+  "error_kinds": {},
+  "latency_corrected": {
+    "count": 3000,
+    "min_ms": 5.173,
+    "mean_ms": 6.720726,
+    "p50_ms": 6.399,
+    "p90_ms": 7.775,
+    "p95_ms": 8.639,
+    "p99_ms": 15.295,
+    "p999_ms": 20.479,
+    "max_ms": 22.57
+  },
+  "latency_service": {
+    "count": 3000,
+    "min_ms": 5.154,
+    "mean_ms": 6.693723666666667,
+    "p50_ms": 6.367,
+    "p90_ms": 7.743,
+    "p95_ms": 8.639,
+    "p99_ms": 15.295,
+    "p999_ms": 20.479,
+    "max_ms": 22.535
+  },
+  "client_schedule_lag": {
+    "count": 3000,
+    "min_ms": 0,
+    "mean_ms": 0.0034860000000000004,
+    "p50_ms": 0,
+    "p90_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0.007,
+    "p999_ms": 0.887,
+    "max_ms": 2.079
+  },
+  "ops": {
+    "editor_write": {
+      "count": 3000,
+      "ok": 3000,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 3000,
+        "min_ms": 5.173,
+        "mean_ms": 6.720726,
+        "p50_ms": 6.399,
+        "p90_ms": 7.775,
+        "p95_ms": 8.639,
+        "p99_ms": 15.295,
+        "p999_ms": 20.479,
+        "max_ms": 22.57
+      }
+    }
+  },
+  "budget_measured_ms": 15.295,
+  "pass_local": true,
+  "server": {
+    "pid": 1207197,
+    "rss_start_kib": 36880,
+    "rss_max_kib": 37008,
+    "rss_end_kib": 37008,
+    "cpu_seconds": 8,
+    "cpu_util": 0.1333505116440337
+  },
+  "client_dropped": 0,
+  "client_max_inflight": 2,
+  "client_go": "go1.27.1",
+  "client_gomaxprocs": 2
+}

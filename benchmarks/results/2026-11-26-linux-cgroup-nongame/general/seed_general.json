@@ -1,0 +1,22 @@
+{
+  "api_keys": 11,
+  "billing_accounts": 11000,
+  "dataset": "general",
+  "db_bytes": 65576960,
+  "elapsed_s": 12.651512842,
+  "page_body_bytes": 2048,
+  "password_hash_params": "argon2id m=19456,t=2,p=1",
+  "published_pages": 10000,
+  "seed": 20261125,
+  "sessions": 1000,
+  "sites": 11,
+  "size": {
+    "Tenants": 10,
+    "Accounts": 1000,
+    "Users": 1000,
+    "Sites": 10,
+    "Pages": 1000,
+    "Orders": 1000
+  },
+  "users": 1000
+}

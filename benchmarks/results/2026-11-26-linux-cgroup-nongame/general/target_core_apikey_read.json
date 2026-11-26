@@ -1,0 +1,90 @@
+{
+  "label": "local, not acceptance",
+  "scenario": "core_apikey_read",
+  "description": "GET /v1/billing/accounts/{id}: API key verify (hash lookup) + account PK read; 10 tenants x 1000 accounts",
+  "budget": {
+    "prd": "§13 索引点查",
+    "target_rps": 500,
+    "percentile": 0.99,
+    "limit_ms": 50,
+    "max_error_rate": 0.001
+  },
+  "offered_rps": 500,
+  "warmup_s": 15,
+  "steady_s": 60,
+  "started_at": "2026-11-26T15:43:18.647229021+08:00",
+  "scheduled": 30000,
+  "completed": 30000,
+  "achieved_rps": 500,
+  "ok": 30000,
+  "expected_rejections": 0,
+  "errors": 0,
+  "error_rate": 0,
+  "error_kinds": {},
+  "latency_corrected": {
+    "count": 30000,
+    "min_ms": 0.293,
+    "mean_ms": 0.9601079666666666,
+    "p50_ms": 0.551,
+    "p90_ms": 1.903,
+    "p95_ms": 2.687,
+    "p99_ms": 6.303,
+    "p999_ms": 12.095,
+    "max_ms": 19.712
+  },
+  "latency_service": {
+    "count": 30000,
+    "min_ms": 0.29,
+    "mean_ms": 0.9461072666666667,
+    "p50_ms": 0.543,
+    "p90_ms": 1.839,
+    "p95_ms": 2.655,
+    "p99_ms": 6.079,
+    "p999_ms": 12.095,
+    "max_ms": 19.349
+  },
+  "client_schedule_lag": {
+    "count": 30000,
+    "min_ms": 0,
+    "mean_ms": 0.0083447,
+    "p50_ms": 0,
+    "p90_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0.133,
+    "p999_ms": 1.511,
+    "max_ms": 4.591
+  },
+  "ops": {
+    "acct_get": {
+      "count": 30000,
+      "ok": 30000,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 30000,
+        "min_ms": 0.293,
+        "mean_ms": 0.9601079666666666,
+        "p50_ms": 0.551,
+        "p90_ms": 1.903,
+        "p95_ms": 2.687,
+        "p99_ms": 6.303,
+        "p999_ms": 12.095,
+        "max_ms": 19.712
+      }
+    }
+  },
+  "budget_measured_ms": 6.303,
+  "pass_local": true,
+  "server": {
+    "pid": 1207197,
+    "rss_start_kib": 26488,
+    "rss_max_kib": 28560,
+    "rss_end_kib": 28560,
+    "cpu_seconds": 10,
+    "cpu_util": 0.16665385287412432
+  },
+  "client_dropped": 0,
+  "client_max_inflight": 10,
+  "client_go": "go1.27.1",
+  "client_gomaxprocs": 2
+}

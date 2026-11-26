@@ -1,0 +1,15 @@
+{
+  "dataset": "saas",
+  "db_bytes": 20480000,
+  "elapsed_s": 10.054863296,
+  "members_per_org": 5,
+  "password_hash_params": "argon2id m=19456,t=2,p=1",
+  "renewal_subscriptions_due": 2000,
+  "seed": 20261125,
+  "size": {
+    "Orgs": 1000,
+    "Pool": 2000,
+    "Renewals": 2000
+  },
+  "users": 5000
+}

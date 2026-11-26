@@ -1,0 +1,8 @@
+16:08:17 env (suite saas)
+16:08:17 fsync probe
+16:08:23 saas: seed (2000 renewals due at start)
+16:08:34 saas: renewal throughput (read-only watcher, client scope)
+16:08:50 scenario saas_reads
+16:10:06 scenario saas_writes
+16:11:21 saas: verify (reconcile, one debit per period, none due)
+16:11:21 done

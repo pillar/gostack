@@ -1,0 +1,34 @@
+{
+  "label": "local, not acceptance",
+  "scenario": "maas_streams",
+  "description": "200 concurrent stream=true calls of model bench-long (600 chunks x 100ms), opened at 50/s; all must finish with [DONE]",
+  "budget": "全部完成、0 错误；服务端 RSS 峰值 \u003c= 256 MiB（PRD §13 稳态应用 RSS，用作该负载的判定）",
+  "target_streams": 200,
+  "started": 200,
+  "completed_ok": 200,
+  "errors": {},
+  "max_open": 200,
+  "stream_duration": {
+    "count": 200,
+    "min_ms": 60445.88,
+    "mean_ms": 60463.51703,
+    "p50_ms": 60496.06,
+    "p90_ms": 60496.06,
+    "p95_ms": 60496.06,
+    "p99_ms": 60496.06,
+    "p999_ms": 60496.06,
+    "max_ms": 60496.06
+  },
+  "upstream_configured_ms": 60000,
+  "wall_s": 64.451605488,
+  "server": {
+    "pid": 1221960,
+    "rss_start_kib": 34392,
+    "rss_max_kib": 53584,
+    "rss_end_kib": 52736,
+    "cpu_seconds": 7,
+    "cpu_util": 0.10858831318613166
+  },
+  "rss_budget_mib": 256,
+  "pass_local": true
+}

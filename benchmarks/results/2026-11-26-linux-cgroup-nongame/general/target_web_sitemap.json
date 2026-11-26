@@ -1,0 +1,90 @@
+{
+  "label": "local, not acceptance",
+  "scenario": "web_sitemap",
+  "description": "GET /v1/web/public/{site}/sitemap.xml, 1000 URLs per site (~110 KiB); candidate, not PRD",
+  "budget": {
+    "prd": "候选，非 PRD: sitemap 1000 URL",
+    "target_rps": 20,
+    "percentile": 0.99,
+    "limit_ms": 200,
+    "max_error_rate": 0.001
+  },
+  "offered_rps": 20,
+  "warmup_s": 15,
+  "steady_s": 60,
+  "started_at": "2026-11-26T15:50:49.604589381+08:00",
+  "scheduled": 1200,
+  "completed": 1200,
+  "achieved_rps": 20,
+  "ok": 1200,
+  "expected_rejections": 0,
+  "errors": 0,
+  "error_rate": 0,
+  "error_kinds": {},
+  "latency_corrected": {
+    "count": 1200,
+    "min_ms": 17.699,
+    "mean_ms": 20.2848925,
+    "p50_ms": 19.583,
+    "p90_ms": 22.271,
+    "p95_ms": 24.447,
+    "p99_ms": 33.023,
+    "p999_ms": 40.191,
+    "max_ms": 51.645
+  },
+  "latency_service": {
+    "count": 1200,
+    "min_ms": 17.681,
+    "mean_ms": 20.252756666666667,
+    "p50_ms": 19.583,
+    "p90_ms": 22.143,
+    "p95_ms": 24.191,
+    "p99_ms": 33.023,
+    "p999_ms": 40.191,
+    "max_ms": 49.713
+  },
+  "client_schedule_lag": {
+    "count": 1200,
+    "min_ms": 0,
+    "mean_ms": 0.0028216666666666668,
+    "p50_ms": 0,
+    "p90_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0.001,
+    "p999_ms": 0.659,
+    "max_ms": 1.912
+  },
+  "ops": {
+    "sitemap": {
+      "count": 1200,
+      "ok": 1200,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 1200,
+        "min_ms": 17.699,
+        "mean_ms": 20.2848925,
+        "p50_ms": 19.583,
+        "p90_ms": 22.271,
+        "p95_ms": 24.447,
+        "p99_ms": 33.023,
+        "p999_ms": 40.191,
+        "max_ms": 51.645
+      }
+    }
+  },
+  "budget_measured_ms": 33.023,
+  "pass_local": true,
+  "server": {
+    "pid": 1207197,
+    "rss_start_kib": 51548,
+    "rss_max_kib": 51780,
+    "rss_end_kib": 51780,
+    "cpu_seconds": 25,
+    "cpu_util": 0.41682671893570883
+  },
+  "client_dropped": 0,
+  "client_max_inflight": 2,
+  "client_go": "go1.27.1",
+  "client_gomaxprocs": 2
+}

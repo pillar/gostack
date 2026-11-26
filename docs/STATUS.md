@@ -4,7 +4,7 @@
 
 ## 验证命令与结果（本机 macOS arm64，Go 1.27.4 toolchain，Node 24，PostgreSQL 17.11，Valkey 9.2.0）
 - `GOSTACK_TEST_POSTGRES_DSN=… GOSTACK_TEST_VALKEY_ADDR=… GOSTACK_TEST_VALKEY_SERVER=… ./scripts/ci.sh`：gofmt、`go vet`、`go test -race -count=1 ./...` 分别在 SQLite、PostgreSQL+Valkey、PostgreSQL（本地限流）三轮全部通过；linux amd64/arm64 `CGO_ENABLED=0` 交叉编译；SDK typecheck + 64 个测试；SDK 核心 gzip 6830 B（预算 30720 B），realtime 独立入口 2149 B。
-- OpenAPI：`docs/openapi/gostack.yaml`（OpenAPI 3.1，137 路径/163 操作，含 AgentKit/WebKit）；`app/openapi_test.go` 双向核对文档与源码路由、错误码枚举与源码一致、每个文档化操作在开启全部模块的 app 上存在。
+- OpenAPI：`docs/openapi/gostack.yaml`（OpenAPI 3.1，167 路径/201 操作，含 AgentKit/WebKit/MaaS/SaaS）；`app/openapi_test.go` 双向核对文档与源码路由、错误码枚举与源码一致、每个文档化操作在开启全部模块的 app 上存在。
 - 独立审查（第二轮，只读子代理，覆盖认证/资金/存储层/生命周期）：10 项问题全部修复且均有回归测试——PG 下埋点毒批次（入口拒绝控制字符/非法 UTF-8 + flush 逐行 SAVEPOINT 隔离）、`CF-Connecting-IP` 仅在 `http.trust_cf_connecting_ip` 显式开启时信任、本地存储预签名路由脱离通用 body/超时限制、存档响应字节与 checksum 一致、签到/任务改时区不再重复领取、游客邀请奖励延迟到绑定平台身份后领取、对战房间 token 改随机并绑定认领 key、空租户 billing key 被拒、隔离指标不在可重跑事务内计数、榜单规则在写事务内读取。另一项由 OpenAPI 核对发现：运营/社交发放绕过道具目录与 `max_stack`，已改走 `Kit.Grant`。
 - 第三轮独立审查（第二批：资源发布、配额、PG 备份、realtime 总线、Google Play/微信支付、AgentKit/WebKit）：9 项问题全部修复且有回归测试——Google 确认/消耗任务重试预算覆盖数天 + 403/404 标记待处理 + 定期对账复活/重建任务；支付与广告回调豁免每游戏请求配额；微信支付按商户订单号查单补发货；促销/激励购买允许无 orderId；JWKS 与 OAuth token 刷新不在持锁期间做网络 IO；Webhook SSRF 改为显式拒绝表（含 100.64/10、NAT64、6to4 等）并复用客户端；非幂等工具步骤超时进入人工对账而非判失败；WebKit 预留过期后按代次重新预留；Publish 事务函数可重跑；PG 工具 sslpassword 等秘密不进 argv；WAL 归档用硬链接原子发布。
 - 第一轮审查（P0 主干）7 项问题已修复（见 git 历史）。
@@ -98,7 +98,7 @@
 - A07 安全：跨游戏/跨玩家/跨租户拒绝、未知字段拒绝、参数化 SQL、CSRF、两轮独立审查问题已修复、govulncheck；**无第三方渗透测试**。
 - A08 容灾：本地文件、MinIO 与 Cloudflare R2（开发机经公网）副本恢复演练通过；R2 高写入时丢失窗口 22–24 s、中等负载 + 1 s 同步约 1 s；**目标服务器 → R2 未演练**。
 - A09 运维：install/upgrade/rollback/reload/失败升级自动回退在真实 systemd 上通过（见上）；生产机长期运行与重启演练未做。
-- A10 性能：Linux 云主机上以 cgroup 模拟 1C1G（1 核、1 GiB、GOMAXPROCS=1，真实云盘 fsync p99 3.3 ms），§13/§23 的 9 个目标速率场景全部达标、错误率 0，3000 长连接 RSS ≤ 181 MiB（`docs/BENCHMARK_REPORT.md` §8）；**不是正式验收**：模拟环境、客户端同机、稳态 60 s（PRD 要求 10 min + 24 h 稳定性）。
+- A10 性能：Linux 云主机上以 cgroup 模拟 1C1G（1 核、1 GiB、GOMAXPROCS=1，真实云盘 fsync p99 3.3 ms），§13/§23 的 9 个目标速率场景全部达标、错误率 0，3000 长连接 RSS ≤ 181 MiB（`docs/BENCHMARK_REPORT.md` §8）；非游戏套件（核心、WebKit、AgentKit、MaaS、SaaS，18 个场景）同环境下全部达标、错误率 0、运行后核对全部 ok，1 核登录上限约 30 次/s（§11）；**不是正式验收**：模拟环境、客户端同机、稳态 60 s（PRD 要求 10 min + 24 h 稳定性）。
 - A11 扩展：PG 跑同一套业务契约测试 + 多实例测试——通过。
 - 游戏专项：G-A01/02/03/04/06 通过；G-A05 通过（规则版本、对局令牌、隔离不发奖）；G-A07（资源版本切换与回滚无缺失文件）在 local 存储（SQLite/PG 测试）与真实 MinIO（`scripts/drill/assets_minio.sh`）上通过，**R2 与真实 CDN 未执行**；G-A08 真机未执行；G-A09 通过（多游戏隔离 + 每游戏资源配额，见 `docs/api/quotas.md`；配额吞吐成本未测）；G-A10 本地恢复后对账通过，R2 未执行。
 

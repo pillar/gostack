@@ -1,0 +1,107 @@
+{
+  "label": "local, not acceptance",
+  "scenario": "saas_writes",
+  "description": "session writes (CSRF): 50% invite create + accept (2 requests, 2 FULL commits) / 50% member role change (1 commit); rate = operations/s",
+  "budget": {
+    "prd": "§13 FULL 同步写 (P99 限值; 速率为候选)",
+    "target_rps": 50,
+    "percentile": 0.99,
+    "limit_ms": 150,
+    "max_error_rate": 0.001
+  },
+  "offered_rps": 50,
+  "warmup_s": 15,
+  "steady_s": 60,
+  "started_at": "2026-11-26T16:10:21.789403523+08:00",
+  "scheduled": 3000,
+  "completed": 3000,
+  "achieved_rps": 50,
+  "ok": 3000,
+  "expected_rejections": 0,
+  "errors": 0,
+  "error_rate": 0,
+  "error_kinds": {},
+  "latency_corrected": {
+    "count": 3000,
+    "min_ms": 2.562,
+    "mean_ms": 5.17771,
+    "p50_ms": 5.663,
+    "p90_ms": 7.327,
+    "p95_ms": 8.127,
+    "p99_ms": 12.159,
+    "p999_ms": 20.223,
+    "max_ms": 20.916
+  },
+  "latency_service": {
+    "count": 3000,
+    "min_ms": 2.539,
+    "mean_ms": 5.152094666666667,
+    "p50_ms": 5.631,
+    "p90_ms": 7.327,
+    "p95_ms": 8.095,
+    "p99_ms": 12.159,
+    "p999_ms": 19.071,
+    "max_ms": 20.895
+  },
+  "client_schedule_lag": {
+    "count": 3000,
+    "min_ms": 0,
+    "mean_ms": 0.0006720000000000001,
+    "p50_ms": 0,
+    "p90_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0,
+    "p999_ms": 0.103,
+    "max_ms": 1.235
+  },
+  "ops": {
+    "saas_invite_accept": {
+      "count": 1515,
+      "ok": 1515,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 1515,
+        "min_ms": 5.194,
+        "mean_ms": 6.88390693069307,
+        "p50_ms": 6.495,
+        "p90_ms": 8.095,
+        "p95_ms": 9.215,
+        "p99_ms": 16.383,
+        "p999_ms": 20.479,
+        "max_ms": 20.916
+      }
+    },
+    "saas_role": {
+      "count": 1485,
+      "ok": 1485,
+      "expected_rejections": 0,
+      "errors": 0,
+      "latency": {
+        "count": 1485,
+        "min_ms": 2.562,
+        "mean_ms": 3.437044444444444,
+        "p50_ms": 3.231,
+        "p90_ms": 4.079,
+        "p95_ms": 4.639,
+        "p99_ms": 7.039,
+        "p999_ms": 13.823,
+        "max_ms": 14.404
+      }
+    }
+  },
+  "budget_measured_ms": 12.159,
+  "pass_local": true,
+  "server": {
+    "pid": 1225761,
+    "rss_start_kib": 43632,
+    "rss_max_kib": 43792,
+    "rss_end_kib": 43792,
+    "cpu_seconds": 6,
+    "cpu_util": 0.10001527669841868
+  },
+  "client_dropped": 0,
+  "client_max_inflight": 2,
+  "client_go": "go1.27.1",
+  "client_gomaxprocs": 2
+}

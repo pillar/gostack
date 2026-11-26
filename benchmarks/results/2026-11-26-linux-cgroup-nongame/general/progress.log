@@ -1,0 +1,18 @@
+15:42:43 env (suite general)
+15:42:43 fsync probe
+15:42:50 general: seed (cgroup 1 CPU / 1G)
+15:43:03 scenario core_apikey_read
+15:44:18 scenario core_session_me
+15:45:33 scenario core_billing_full
+15:46:48 scenario core_login
+15:48:03 scenario web_public_page
+15:49:19 scenario web_public_304
+15:50:34 scenario web_sitemap
+15:51:49 scenario web_editor_write
+15:53:04 scenario web_order_pay
+15:54:19 scenario agent_runs
+15:55:35 scenario saas_mix
+15:56:50 general: login saturation
+16:01:03 general: agent saturation
+16:03:17 general: verify (billing reconcile, orders paid exactly once, runs terminal)
+16:03:18 done

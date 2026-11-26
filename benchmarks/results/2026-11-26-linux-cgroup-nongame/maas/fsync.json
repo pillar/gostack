@@ -1,0 +1,35 @@
+{
+  "arch": "amd64",
+  "dir": "/var/lib/gsbench",
+  "file_sync": {
+    "latency": {
+      "count": 2000,
+      "min_ms": 0.365,
+      "mean_ms": 1.694764,
+      "p50_ms": 1.583,
+      "p90_ms": 2.191,
+      "p95_ms": 2.511,
+      "p99_ms": 3.327,
+      "p999_ms": 5.247,
+      "max_ms": 9.938
+    },
+    "per_second": 584.1033412406771
+  },
+  "fsync": {
+    "latency": {
+      "count": 2000,
+      "min_ms": 0.357,
+      "mean_ms": 1.71255,
+      "p50_ms": 1.607,
+      "p90_ms": 2.239,
+      "p95_ms": 2.591,
+      "p99_ms": 3.791,
+      "p999_ms": 5.791,
+      "max_ms": 8.91
+    },
+    "per_second": 577.8369741581872
+  },
+  "iterations": 2000,
+  "os": "linux",
+  "write_bytes": 4096
+}
