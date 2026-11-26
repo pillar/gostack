@@ -79,6 +79,13 @@
 |---|---|---|
 | MaaS Kit | 已实现（**未接真实模型提供商**） | OpenAI 兼容 `GET /v1/models`、`POST /v1/chat/completions`（流式 SSE 逐块转发 + flush，强制上游 `include_usage`；非流式）、`POST /v1/embeddings`；模型目录（价格为每百万 token 的整数最小货币单位、输出上限、启停，热加载）；`maas` scope API key、租户来自 key；每 key 限流（限流工厂，Valkey 时全局）+ 每租户在途上限（按实例）；按上界（请求体字节 + max_tokens）在 `maas-<CUR>` 账户预留 → 上游调用在事务外 → 按 usage 结算（超预留封顶并标记 `capped`；缺 usage 或流中断按 字节/4 估算并标记 `estimated`）；输出前失败/超时释放预留（不收费）；崩溃遗留 pending 行由维护标为 `abandoned`、预留由计费过期释放；不转发任何客户端头，上游密钥按请求解析并在错误中脱敏；OpenAI 风格错误体；用量行仅 pending 可更新、不可删除（触发器，迁移 0021）。测试：`kits/maas/maas_test.go`（假上游，SQLite/PG：精确计费与 `billing.Reconcile`、余额不足/无账户、上游 5xx/超时释放、缺 usage 估算、客户端中途断开、封顶、限流、并发上限、租户隔离、未知/停用模型、scope、密钥脱敏、维护、热加载）；`app/kits_test.go`（超过 `http.request_timeout` 的流经真实监听器完整送达并计费）。未做：真实提供商、tokenizer 精确预计数、多上游故障转移、性能压测 |
 
+## SaaSKit（2026-11-26）
+验证环境：本机 macOS arm64，Go 1.27.4，PostgreSQL 17.11（临时集群），Valkey 9.2.0（临时实例）。命令：`GOSTACK_TEST_POSTGRES_DSN=… GOSTACK_TEST_VALKEY_ADDR=… ./scripts/ci.sh` 全部通过（SQLite、PostgreSQL+Valkey、PostgreSQL 三轮 `go test -race -count=1 ./...`，`TestSchemaEquivalence` 含迁移 0022）。生成项目 `gostack init x --kit saas --gostack-path .` 在本机 `go mod tidy` + `go build` + `config validate` + `migrate up` 通过，`serve` 后用 curl 走通：注册两个用户、无 CSRF 创建组织被拒（403 csrf_failed）、建组织、非成员 404、邀请（大小写不同的邮箱）并接受、重复接受 409 invite_used、订阅带试用套餐、权益查询、`billing` scope 被拒（403 scope_not_allowed）、降级最后一个 owner 被拒（409 last_owner）、运营 billing key 充值后余额可读、审计日志。
+
+| 能力 | 状态 | 说明 |
+|---|---|---|
+| SaaSKit（`kits/saas`，`docs/api/saas.md`） | 已实现 | 组织 = 租户（org id 作为 billing / API key 的 tenant）；owner/admin/member 权限矩阵；至少一个 owner（事务内检查 + 组织行版本号，PG 并发降级/退出测试）；邀请（只存 token 摘要、单次、过期、可撤销、邮箱按 webauth 规则归一后必须匹配、`OnInvite` 提交后回调，GoStack 不发邮件）；组织 API key（scope 白名单 `saas.api_key_scopes`，配置拒绝 `billing`，撤销即时生效，审计同事务）；配置化套餐（月/年、试用、权益）；订阅 trialing→active→past_due→canceled，订阅/换套餐即时扣全价（不按比例），期末取消/恢复；续费 jobs 在期末执行，`billing.DebitTx`（新增，同事务扣费）用幂等键 `saas-sub:<id>:<n>` 与状态推进同事务提交，任务重复或并发执行只扣一次（账本对账测试）；余额不足 → past_due（宽限期内保留权益，按 `retry_interval` 重试，充值后恢复）→ 宽限结束取消；只追加审计（触发器）。HTTP 全部走 webauth 会话 + CSRF，非成员 404。不提供：真实支付渠道、按比例计费、管理后台 UI、邮件发送、SSO/SAML；续费任务死信后需人工 `jobs replay`（无周期性补偿扫描） |
+
 ## 验收项对照
 - A01 构建：linux amd64/arm64 交叉编译通过，迁移与模板内嵌；未在 Linux 实机运行。
 - A02 数据库：每连接 PRAGMA、读库拒写、迁移重复执行与漂移检测、两方言 schema 等价——通过。

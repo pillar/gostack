@@ -136,8 +136,42 @@ maas:
       max_output_tokens: 4096
 billing:
   enabled: true
+{{else if .SaaS}}kits: [saas]
+# SaaSKit (GoStack docs/api/saas.md): organizations, members, invites, org API keys,
+# plan subscriptions charged against the org's prepaid billing balance (account
+# saas:<CURRENCY>, tenant = org id). Users and sessions come from auth.web.
+saas:
+  api_key_scopes: []            # scopes org admins may grant to org API keys ("billing" is refused)
+  grace_period: 168h            # past_due keeps entitlements until period end + grace, then canceled
+  retry_interval: 24h           # payment retry cadence while past_due
+  invite_ttl: 168h
+  max_orgs_per_user: 20
+  plans:
+    - id: free
+      name: Free
+      price: 0
+      currency: USD
+      period: month
+      entitlements: {seats: 3}
+    - id: pro
+      name: Pro
+      price: 1900                 # minor units per period
+      currency: USD
+      period: month               # month | year
+      trial_days: 14
+      entitlements: {seats: 25, api_calls_per_day: 100000}
+billing:
+  enabled: true
+auth:
+  web:
+    enabled: true
+    session_ttl: 168h
+    idle_timeout: 24h
+    allow_signup: true
+    allowed_origins: []
 {{else}}kits: []
 {{end}}
+{{- if not .SaaS}}
 # Optional email/password login with cookie sessions (/v1/auth/*); see GoStack docs/SECURITY.md.
 # auth:
 #   web:
@@ -149,8 +183,9 @@ billing:
 #     ip_rate_per_minute: 30
 #     account_rate_per_minute: 10
 #     max_concurrent_hashes: 2     # Argon2id uses 19 MiB per hash
+{{- end}}
 
-{{if not (or .Web .Maas)}}# Optional billing ledger (/v1/billing/*, API keys with scope "billing").
+{{if not (or .Web .Maas .SaaS)}}# Optional billing ledger (/v1/billing/*, API keys with scope "billing").
 # billing:
 #   enabled: true
 {{end}}

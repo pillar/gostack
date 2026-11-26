@@ -43,6 +43,7 @@ migrations/{sqlite,analytics,postgres,postgres_analytics}  内嵌、只前进的
 | `kits/game/{ops,experiments,social,match,commerce,realtime}` | P1/P2 可选模块，由 `game.modules` 启用 |
 | `kits/agent` | AgentKit P1（`kits: [agent]`）：持久化 run/步骤/checkpoint，基于 jobs 租约的回放式恢复、取消、超时、预算、并发上限、工具调用审计（`docs/api/agent.md`） |
 | `kits/web` | WebKit P1（`kits: [web]`）：内容发布与修订、SEO/sitemap/robots、订单状态机示例（billing）、webhook outbox（`docs/api/web.md`） |
+| `kits/saas` | SaaSKit（`kits: [saas]`，需 `auth.web` + `billing`）：组织（= 租户）、成员角色、邀请、组织 API key、套餐订阅与续费任务（`billing.DebitTx` 与状态同事务）、权益、只追加审计（`docs/api/saas.md`） |
 | `app` | 装配、`Handler`、`Serve`（优雅停机）、维护循环、热更新、CLI 子命令（migrate/backup/doctor/game/apikey/jobs/to-postgres） |
 | `templates/app` | `gostack init` 生成的项目骨架（内嵌） |
 | `sdk/typescript` | 引擎无关的 TS 客户端 SDK（核心 + browser/wechat/realtime 入口） |

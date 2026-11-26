@@ -80,6 +80,8 @@ tags:
     description: "WebKit content publishing, SEO, order example and webhooks (`kits: [web]`, API key scope `web` or editor web session). See docs/api/web.md."
   - name: maas
     description: "MaaS kit: metered OpenAI-compatible model gateway (`kits: [maas]`, requires `billing.enabled`, API key scope `maas`). Errors use the OpenAI envelope (MaasErrorEnvelope). See docs/api/maas.md."
+  - name: saas
+    description: "SaaSKit organizations, members, invites, org API keys, plan subscriptions, entitlements and audit (`kits: [saas]`, web session + CSRF). See docs/api/saas.md."
   - name: storage-local
     description: "Presigned GET/PUT for the local object store (`storage.driver: local`, profile lite only). See docs/api/storage.md."
   - name: assets
@@ -5520,6 +5522,571 @@ paths:
         '401': {$ref: '#/components/responses/MaasError'}
         '403': {$ref: '#/components/responses/MaasError'}
 
+  # SaaSKit (kits: [saas]; docs/api/saas.md). Every route needs a web session
+  # cookie; unsafe methods also need X-CSRF-Token. Non-members of {org} get 404.
+  /v1/orgs:
+    post:
+      operationId: saasCreateOrg
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Create an organization; the caller becomes its owner
+      description: "Errors: `400 invalid_request`, `409 slug_taken`, `409 org_limit` (saas.max_orgs_per_user)."
+      security: [{webSession: [], csrfToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug]
+              properties:
+                name: {type: string, maxLength: 100}
+                slug: {type: string, pattern: '^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$'}
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaaSOrg'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    get:
+      operationId: saasListOrgs
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Organizations the caller belongs to (with the caller's role)
+      security: [{webSession: []}]
+      responses:
+        '200':
+          description: Orgs (at most 500).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orgs: {type: array, items: {$ref: '#/components/schemas/SaaSOrg'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /v1/orgs/{path}:
+    parameters:
+      - name: path
+        in: path
+        required: true
+        description: Any path below `/v1/orgs/` (Go subtree pattern `OPTIONS /v1/orgs/`).
+        schema: {type: string}
+    options:
+      operationId: saasPreflight
+      tags: [saas]
+      x-gostack-module: saas
+      summary: CORS preflight for /v1/orgs/*
+      description: Always 204; CORS headers as for `/v1/auth/*` (origins in `auth.web.allowed_origins`).
+      security: []
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+  /v1/orgs/invites/accept:
+    post:
+      operationId: saasAcceptInvite
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Accept an invite as the logged-in user
+      description: |
+        The session's account email must equal the invited address
+        (normalized, case-insensitive). Single use. Errors: `404 not_found`
+        (unknown token), `409 invite_used`, `409 invite_revoked`,
+        `409 invite_expired`, `403 invite_email_mismatch`, `409 already_member`.
+      security: [{webSession: [], csrfToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string, description: "`gsi_...` token returned once at invite creation."}
+      responses:
+        '200':
+          description: Joined; the org with the caller's new role.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaaSOrg'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /v1/orgs/{org}:
+    parameters:
+      - {$ref: '#/components/parameters/SaaSOrg'}
+    get:
+      operationId: saasGetOrg
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Get an organization (any member)
+      security: [{webSession: []}]
+      responses:
+        '200':
+          description: The org with the caller's role.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaaSOrg'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      operationId: saasRenameOrg
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Rename an organization (admin or owner)
+      security: [{webSession: [], csrfToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, maxLength: 100}
+      responses:
+        '200':
+          description: Renamed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaaSOrg'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/orgs/{org}/members:
+    parameters:
+      - {$ref: '#/components/parameters/SaaSOrg'}
+    get:
+      operationId: saasListMembers
+      tags: [saas]
+      x-gostack-module: saas
+      summary: List members (any member)
+      security: [{webSession: []}]
+      responses:
+        '200':
+          description: Members, oldest first (at most 500).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  members: {type: array, items: {$ref: '#/components/schemas/SaaSMember'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/orgs/{org}/members/{user}:
+    parameters:
+      - {$ref: '#/components/parameters/SaaSOrg'}
+      - {name: user, in: path, required: true, description: Member user id., schema: {type: string}}
+    patch:
+      operationId: saasSetRole
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Change a member's role
+      description: |
+        Admin or owner. Only an owner grants `owner` or changes an owner.
+        `409 last_owner` when the last owner would be demoted.
+      security: [{webSession: [], csrfToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: {type: string, enum: [owner, admin, member]}
+      responses:
+        '200':
+          description: Updated membership.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaaSMember'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      operationId: saasRemoveMember
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Remove a member, or leave (own user id)
+      description: |
+        Leaving needs no role; removing others needs admin or owner, and only
+        an owner removes an owner. `409 last_owner` for the last owner.
+      security: [{webSession: [], csrfToken: []}]
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /v1/orgs/{org}/invites:
+    parameters:
+      - {$ref: '#/components/parameters/SaaSOrg'}
+    post:
+      operationId: saasCreateInvite
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Invite an email address (admin or owner; owner invites need an owner)
+      description: |
+        Returns the plaintext token once; no email is sent by GoStack (the
+        application's `Hooks.SaaSInvite` / `saas.Kit.OnInvite` may send it).
+        Errors: `400 invalid_email`, `409 already_member`, `409 invite_limit`
+        (500 pending invites).
+      security: [{webSession: [], csrfToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: {type: string}
+                role: {type: string, enum: [owner, admin, member], default: member}
+      responses:
+        '201':
+          description: Invite created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invite: {$ref: '#/components/schemas/SaaSInvite'}
+                  token: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    get:
+      operationId: saasListInvites
+      tags: [saas]
+      x-gostack-module: saas
+      summary: List invites, newest first (admin or owner)
+      security: [{webSession: []}]
+      responses:
+        '200':
+          description: Invites (at most 500).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invites: {type: array, items: {$ref: '#/components/schemas/SaaSInvite'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/orgs/{org}/invites/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/SaaSOrg'}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    delete:
+      operationId: saasRevokeInvite
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Revoke a pending invite (admin or owner)
+      security: [{webSession: [], csrfToken: []}]
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/orgs/{org}/api-keys:
+    parameters:
+      - {$ref: '#/components/parameters/SaaSOrg'}
+    post:
+      operationId: saasCreateAPIKey
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Create an org API key (admin or owner)
+      description: |
+        Tenant = org id. Every scope must be in `saas.api_key_scopes`
+        (`403 scope_not_allowed`). The secret is returned once.
+      security: [{webSession: [], csrfToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name: {type: string, maxLength: 100}
+                scopes: {type: array, items: {type: string}}
+                ttl_seconds: {type: integer, format: int64, description: 0 = no expiry; at most 10 years.}
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: {$ref: '#/components/schemas/SaaSAPIKey'}
+                  secret: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    get:
+      operationId: saasListAPIKeys
+      tags: [saas]
+      x-gostack-module: saas
+      summary: List the org's API keys, including revoked ones (admin or owner)
+      security: [{webSession: []}]
+      responses:
+        '200':
+          description: Keys (no secrets).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  api_keys: {type: array, items: {$ref: '#/components/schemas/SaaSAPIKey'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/orgs/{org}/api-keys/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/SaaSOrg'}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    delete:
+      operationId: saasRevokeAPIKey
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Revoke an org API key (admin or owner; effective immediately)
+      security: [{webSession: [], csrfToken: []}]
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/orgs/{org}/plans:
+    parameters:
+      - {$ref: '#/components/parameters/SaaSOrg'}
+    get:
+      operationId: saasListPlans
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Configured plans (any member)
+      security: [{webSession: []}]
+      responses:
+        '200':
+          description: Plans (`saas.plans`).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plans: {type: array, items: {$ref: '#/components/schemas/SaaSPlan'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/orgs/{org}/subscription:
+    parameters:
+      - {$ref: '#/components/parameters/SaaSOrg'}
+    get:
+      operationId: saasGetSubscription
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Current subscription, or the most recent canceled one (any member)
+      security: [{webSession: []}]
+      responses:
+        '200':
+          description: Subscription.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaaSSubscription'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    post:
+      operationId: saasSubscribe
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Subscribe to a plan (admin or owner)
+      description: |
+        Starts a trial when the plan has `trial_days` and the org never had a
+        trial; otherwise charges the first period from the org's billing
+        account `saas:<CURRENCY>` at once. Errors: `404 not_found` (plan),
+        `409 subscription_exists`, `409 insufficient_funds` (nothing changed).
+      security: [{webSession: [], csrfToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan: {type: string}
+      responses:
+        '201':
+          description: Subscribed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaaSSubscription'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /v1/orgs/{org}/subscription/change:
+    parameters:
+      - {$ref: '#/components/parameters/SaaSOrg'}
+    post:
+      operationId: saasChangePlan
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Switch plan immediately (admin or owner; no proration)
+      description: |
+        Trialing: the plan changes, the trial continues, nothing is charged.
+        Otherwise a new period starts now and the new plan's full price is
+        charged; unused time is not credited. Errors: `404 not_found`,
+        `409 same_plan`, `409 insufficient_funds` (nothing changed).
+      security: [{webSession: [], csrfToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan: {type: string}
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaaSSubscription'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /v1/orgs/{org}/subscription/cancel:
+    parameters:
+      - {$ref: '#/components/parameters/SaaSOrg'}
+    post:
+      operationId: saasCancelSubscription
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Cancel at period end (admin or owner); past_due cancels at once
+      security: [{webSession: [], csrfToken: []}]
+      responses:
+        '200':
+          description: Updated subscription.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaaSSubscription'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/orgs/{org}/subscription/resume:
+    parameters:
+      - {$ref: '#/components/parameters/SaaSOrg'}
+    post:
+      operationId: saasResumeSubscription
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Undo a scheduled cancellation before the period ends (admin or owner)
+      description: "`409 invalid_state` when no cancellation is scheduled."
+      security: [{webSession: [], csrfToken: []}]
+      responses:
+        '200':
+          description: Updated subscription.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaaSSubscription'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /v1/orgs/{org}/entitlements:
+    parameters:
+      - {$ref: '#/components/parameters/SaaSOrg'}
+    get:
+      operationId: saasEntitlements
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Entitlements of the current plan (any member)
+      description: The plan's map while trialing, active or past_due (grace); empty otherwise.
+      security: [{webSession: []}]
+      responses:
+        '200':
+          description: Entitlements.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plan_id: {type: string}
+                  state: {type: string}
+                  entitlements:
+                    type: object
+                    additionalProperties: {type: integer, format: int64}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/orgs/{org}/audit:
+    parameters:
+      - {$ref: '#/components/parameters/SaaSOrg'}
+    get:
+      operationId: saasAudit
+      tags: [saas]
+      x-gostack-module: saas
+      summary: Org audit log, newest first (admin or owner)
+      security: [{webSession: []}]
+      parameters:
+        - {name: before, in: query, description: Return entries with seq < before., schema: {type: integer, format: int64}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200':
+          description: Entries.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        seq: {type: integer, format: int64}
+                        actor: {type: string, description: "`user:<id>` or `system`."}
+                        action: {type: string}
+                        target: {type: string}
+                        detail: {type: object}
+                        created_at: {type: integer, format: int64}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /v1/orgs/{org}/billing:
+    parameters:
+      - {$ref: '#/components/parameters/SaaSOrg'}
+    get:
+      operationId: saasBilling
+      tags: [saas]
+      x-gostack-module: saas
+      summary: The org's billing accounts and balances (admin or owner; read-only)
+      security: [{webSession: []}]
+      responses:
+        '200':
+          description: Accounts of tenant = org id.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accounts: {type: array, items: {$ref: '#/components/schemas/BillingAccount'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
 components:
   securitySchemes:
     gameSession:
@@ -5578,6 +6145,12 @@ components:
       description: HMAC-SHA256 signature over method, key and `X-GS-Expires`, produced by `Storage.Presign` (TTL ≤ 7 days).
 
   parameters:
+    SaaSOrg:
+      name: org
+      in: path
+      required: true
+      description: Organization id (`org_...`). Callers that are not members get `404 not_found`, so org ids do not leak.
+      schema: {type: string}
     Game:
       name: game
       in: path
@@ -5855,6 +6428,89 @@ components:
         - upstream_timeout
         - upstream_rate_limited
         - upstream_invalid_request
+        # saas
+        - org_limit
+        - last_owner
+        - already_member
+        - invite_used
+        - invite_revoked
+        - invite_expired
+        - invite_email_mismatch
+        - scope_not_allowed
+        - subscription_exists
+        - same_plan
+    SaaSOrg:
+      type: object
+      properties:
+        id: {type: string, description: "Org id (`org_...`); the tenant id for billing, API keys and other kits."}
+        name: {type: string}
+        slug: {type: string, description: "Globally unique, 3-64 chars of [a-z0-9-]."}
+        created_by: {type: string}
+        created_at: {type: integer, format: int64}
+        role: {type: string, enum: [owner, admin, member], description: The caller's role.}
+    SaaSMember:
+      type: object
+      properties:
+        user_id: {type: string}
+        email: {type: string}
+        role: {type: string, enum: [owner, admin, member]}
+        created_at: {type: integer, format: int64}
+    SaaSInvite:
+      type: object
+      properties:
+        id: {type: string}
+        org_id: {type: string}
+        email: {type: string, description: Normalized (trimmed, lowercase) like webauth account emails.}
+        role: {type: string, enum: [owner, admin, member]}
+        status: {type: string, enum: [pending, accepted, revoked, expired]}
+        expires_at: {type: integer, format: int64}
+        accepted_at: {type: integer, format: int64}
+        accepted_by: {type: string}
+        revoked_at: {type: integer, format: int64}
+        created_by: {type: string}
+        created_at: {type: integer, format: int64}
+    SaaSPlan:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        price: {type: integer, format: int64, description: Minor units per period; 0 = free plan.}
+        currency: {type: string}
+        period: {type: string, enum: [month, year]}
+        trial_days: {type: integer}
+        entitlements:
+          type: object
+          additionalProperties: {type: integer, format: int64}
+    SaaSSubscription:
+      type: object
+      properties:
+        id: {type: string}
+        org_id: {type: string}
+        plan_id: {type: string}
+        state: {type: string, enum: [trialing, active, past_due, canceled]}
+        period_n: {type: integer, format: int64, description: "Charged/started periods; the charge of period n uses billing idempotency key `saas-sub:<id>:<n>`."}
+        period_start: {type: integer, format: int64}
+        period_end: {type: integer, format: int64}
+        trial_end: {type: integer, format: int64}
+        cancel_at_period_end: {type: boolean}
+        past_due_since: {type: integer, format: int64}
+        grace_ends_at: {type: integer, format: int64, description: "past_due only: period_end + saas.grace_period; canceled after it if still unpaid."}
+        retries: {type: integer, format: int64}
+        canceled_at: {type: integer, format: int64}
+        cancel_reason: {type: string, enum: [canceled, payment_failed, plan_removed]}
+        created_at: {type: integer, format: int64}
+        updated_at: {type: integer, format: int64}
+        plan: {$ref: '#/components/schemas/SaaSPlan'}
+    SaaSAPIKey:
+      type: object
+      properties:
+        id: {type: string}
+        tenant_id: {type: string, description: The org id.}
+        name: {type: string}
+        scopes: {type: array, items: {type: string}}
+        created_at: {type: integer, format: int64}
+        expires_at: {type: integer, format: int64}
+        revoked_at: {type: integer, format: int64}
     MaasErrorEnvelope:
       type: object
       required: [error, request_id]

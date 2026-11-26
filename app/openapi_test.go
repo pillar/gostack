@@ -82,7 +82,7 @@ func TestOpenAPIDocumentWellFormed(t *testing.T) {
 	if doc["openapi"] != "3.1.0" {
 		t.Fatalf("openapi = %v, want 3.1.0", doc["openapi"])
 	}
-	modules := []string{"system", "core", "ops", "experiments", "social", "match", "commerce", "realtime", "webauth", "billing", "storage-local", "assets", "agent", "web", "maas"}
+	modules := []string{"system", "core", "ops", "experiments", "social", "match", "commerce", "realtime", "webauth", "billing", "storage-local", "assets", "agent", "web", "maas", "saas"}
 	ids := map[string]string{}
 	paths := doc["paths"].(map[string]any)
 	for p, item := range paths {
@@ -170,6 +170,7 @@ func TestOpenAPIRoutesExist(t *testing.T) {
 	doc := loadOpenAPI(t)
 	c := allModulesConfig(t)
 	c.Auth.Web.Enabled = true
+	c.Kits = append(c.Kits, "saas") // needs auth.web and billing (enabled above)
 	a := newTestApp(t, c)
 	srv := httptest.NewServer(a.Handler(Hooks{}))
 	defer srv.Close()

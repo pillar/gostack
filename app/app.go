@@ -32,6 +32,7 @@ import (
 	"github.com/pillar/gostack/kits/agent"
 	"github.com/pillar/gostack/kits/game"
 	"github.com/pillar/gostack/kits/maas"
+	"github.com/pillar/gostack/kits/saas"
 	"github.com/pillar/gostack/kits/web"
 	"github.com/pillar/gostack/migrations"
 	"github.com/pillar/gostack/modules/cache"
@@ -50,6 +51,9 @@ type Hooks struct {
 	Jobs   map[string]jobs.Handler
 	// Workflows are registered with AgentKit (kits: [agent]) before serving.
 	Workflows map[string]agent.Workflow
+	// SaaSInvite (kits: [saas]) is called after an org invite is committed
+	// with the plaintext token, e.g. to email an accept link (saas.Kit.OnInvite).
+	SaaSInvite func(ctx context.Context, inv saas.Invite, token string) error
 }
 
 // App is a running (or ready to run) application instance.
@@ -68,6 +72,8 @@ type App struct {
 	Web   *web.Kit
 	// Maas is set when kits include maas.
 	Maas *maas.Kit
+	// SaaS is set when kits include saas.
+	SaaS *saas.Kit
 	// WebAuth is set when auth.web.enabled; protect app routes with WebAuth.Require.
 	WebAuth *webauth.Module
 	// Mod holds the optional modules enabled by configuration.
