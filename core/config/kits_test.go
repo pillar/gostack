@@ -107,6 +107,10 @@ func TestMaasSettingsValidated(t *testing.T) {
 		"huge price":        func(c *config.Config) { c.Maas.Models[0].OutputPricePerMTok = config.MaasMaxPricePerMTok + 1 },
 		"no output cap":     func(c *config.Config) { c.Maas.Models[0].MaxOutputTokens = 0 },
 		"default above cap": func(c *config.Config) { c.Maas.Models[0].DefaultMaxOutputTokens = 5000 },
+		"response cap":      func(c *config.Config) { c.Maas.MaxResponseBytes = 32 << 20 },
+		"line cap":          func(c *config.Config) { c.Maas.MaxStreamLineBytes = 100 },
+		"body read timeout": func(c *config.Config) { c.Maas.BodyReadTimeout = 0 },
+		"idem retention":    func(c *config.Config) { c.Billing.IdempotencyRetention = 7 * 24 * time.Hour },
 		"production http": func(c *config.Config) {
 			c.Environment, c.HTTP.Listen, c.Database.Synchronous = "production", "127.0.0.1:8080", "FULL"
 			c.Maas.Models[0].BaseURL = "http://api.example.com/v1"

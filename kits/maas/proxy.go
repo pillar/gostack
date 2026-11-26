@@ -12,11 +12,13 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/pillar/gostack/core/auth"
 	"github.com/pillar/gostack/core/config"
 	"github.com/pillar/gostack/core/httpx"
+	"github.com/pillar/gostack/modules/billing"
 )
 
 // call is one proxied request.
@@ -29,16 +31,21 @@ type call struct {
 	stream                   bool
 	wantUsage                bool // client asked for stream_options.include_usage
 
-	usageID   string
-	reserved  int64
-	rsvID     string
-	start     time.Time
-	apiSecret string
+	usageID    string
+	reserved   int64
+	rsvID      string
+	rsvExpires int64 // unix ms
+	start      time.Time
+	apiSecret  string
+
+	upstreamOK bool  // the upstream answered 2xx (it accepted the request)
+	outBytes   int64 // content bytes delivered so far (stream)
+	finished   bool
 }
 
-// finalizeCtx keeps billing and bookkeeping alive after the client left.
-func finalizeCtx(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+// detached returns a context that survives the client, bounded by d.
+func detached(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), d)
 }
 
 func isNull(v json.RawMessage) bool { return len(v) == 0 || string(v) == "null" }
@@ -55,6 +62,70 @@ func positiveInt(v json.RawMessage, name string) (int64, error) {
 		return 0, httpx.BadRequest(name + " must be a positive integer")
 	}
 	return i, nil
+}
+
+// Request fields forwarded upstream; anything else is refused because it may
+// change the cost beyond what the reservation bounds.
+var (
+	chatFields = setOf("model", "messages", "max_tokens", "max_completion_tokens", "temperature", "top_p", "n", "stop",
+		"presence_penalty", "frequency_penalty", "logit_bias", "logprobs", "top_logprobs", "seed", "response_format", "tools",
+		"tool_choice", "parallel_tool_calls", "user", "stream", "stream_options")
+	embeddingFields = setOf("model", "input", "encoding_format", "dimensions", "user")
+	messageFields   = setOf("role", "content", "name", "tool_calls", "tool_call_id", "refusal")
+)
+
+func setOf(s ...string) map[string]bool {
+	m := map[string]bool{}
+	for _, x := range s {
+		m[x] = true
+	}
+	return m
+}
+
+// unsupported is 400 unsupported_parameter with the offending parameter path.
+func unsupported(param, msg string) error {
+	e := httpx.NewError(http.StatusBadRequest, "unsupported_parameter", msg)
+	e.Details = map[string]any{"param": param}
+	return e
+}
+
+// checkMessages allows text-only content: content is a string, null or an
+// array of {"type":"text","text":...} parts, and messages carry only
+// role/content/name/tool_calls/tool_call_id/refusal.
+func checkMessages(msgs []json.RawMessage) error {
+	for i, raw := range msgs {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(raw, &m) != nil || m == nil {
+			return httpx.BadRequest(fmt.Sprintf("messages[%d] must be an object", i))
+		}
+		for f := range m {
+			if !messageFields[f] {
+				return unsupported(fmt.Sprintf("messages[%d].%s", i, f), fmt.Sprintf("message field %q is not supported by this model", f))
+			}
+		}
+		c := m["content"]
+		if isNull(c) || c[0] == '"' {
+			continue
+		}
+		var parts []map[string]json.RawMessage
+		if json.Unmarshal(c, &parts) != nil {
+			return httpx.BadRequest(fmt.Sprintf("messages[%d].content must be a string or an array of parts", i))
+		}
+		for j, p := range parts {
+			var typ string
+			_ = json.Unmarshal(p["type"], &typ)
+			if typ != "text" {
+				return unsupported(fmt.Sprintf("messages[%d].content[%d].type", i, j),
+					fmt.Sprintf("content part type %q is not supported by this model (text only)", typ))
+			}
+			for f := range p {
+				if f != "type" && f != "text" {
+					return unsupported(fmt.Sprintf("messages[%d].content[%d].%s", i, j, f), "only type and text are supported in text parts")
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // prepare validates the client body and builds the upstream body.
@@ -74,6 +145,15 @@ func (k *Kit) prepare(kind string, body []byte) (*call, error) {
 	if m.Kind != kind {
 		return nil, httpx.NewError(http.StatusNotFound, "model_not_found", fmt.Sprintf("model %q does not support %s", id, kind))
 	}
+	allowed := chatFields
+	if kind == KindEmbeddings {
+		allowed = embeddingFields
+	}
+	for f := range req {
+		if !allowed[f] {
+			return nil, unsupported(f, fmt.Sprintf("parameter %q is not supported", f))
+		}
+	}
 	c := &call{model: m, inBytes: int64(len(body))}
 	req["model"], _ = json.Marshal(m.UpstreamModel)
 	switch kind {
@@ -81,6 +161,11 @@ func (k *Kit) prepare(kind string, body []byte) (*call, error) {
 		var msgs []json.RawMessage
 		if err := json.Unmarshal(req["messages"], &msgs); err != nil || len(msgs) == 0 {
 			return nil, httpx.BadRequest("messages must be a non-empty array")
+		}
+		if !m.AllowNonTextInput {
+			if err := checkMessages(msgs); err != nil {
+				return nil, err
+			}
 		}
 		if v, ok := req["n"]; ok && !isNull(v) {
 			if n, err := positiveInt(v, "n"); err != nil || n != 1 {
@@ -110,10 +195,10 @@ func (k *Kit) prepare(kind string, body []byte) (*call, error) {
 		}
 		c.maxOut = min(c.maxOut, m.MaxOutputTokens)
 		mt, _ := json.Marshal(c.maxOut)
-		if _, ok := req["max_completion_tokens"]; ok && !isNull(req["max_completion_tokens"]) {
+		if v, ok := req["max_completion_tokens"]; ok && !isNull(v) {
 			req["max_completion_tokens"] = mt
 		}
-		if _, ok := req["max_tokens"]; ok && !isNull(req["max_tokens"]) || !set {
+		if v, ok := req["max_tokens"]; ok && !isNull(v) || !set {
 			req["max_tokens"] = mt
 		}
 		if c.stream {
@@ -133,9 +218,6 @@ func (k *Kit) prepare(kind string, body []byte) (*call, error) {
 		if isNull(req["input"]) {
 			return nil, httpx.BadRequest("input is required")
 		}
-		if v, ok := req["stream"]; ok && string(v) == "true" {
-			return nil, httpx.BadRequest("embeddings do not stream")
-		}
 	}
 	var err error
 	if c.body, err = json.Marshal(req); err != nil {
@@ -144,7 +226,8 @@ func (k *Kit) prepare(kind string, body []byte) (*call, error) {
 	return c, nil
 }
 
-// reserve checks the account and reserves the upper-bound cost.
+// reserve checks the account and reserves the upper-bound cost. ctx must be
+// detached from the client: a reservation must never be left without its row.
 func (k *Kit) reserve(ctx context.Context, c *call) error {
 	amount := Cost(c.inBytes, c.maxOut, c.model.InputPricePerMTok, c.model.OutputPricePerMTok)
 	if amount == 0 {
@@ -173,7 +256,7 @@ func (k *Kit) reserve(ctx context.Context, c *call) error {
 	if err != nil {
 		return err
 	}
-	c.reserved, c.rsvID = amount, res.Reservation.ID
+	c.reserved, c.rsvID, c.rsvExpires = amount, res.Reservation.ID, res.Reservation.ExpiresAt
 	return nil
 }
 
@@ -186,12 +269,15 @@ func (k *Kit) insertPending(ctx context.Context, c *call) error {
 	if c.stream {
 		stream = 1
 	}
-	return k.DB.WriteTx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO maas_usage(tenant_id,id,key_id,request_id,model,upstream_model,kind,stream,status,currency,
-			input_price,output_price,reserved,reservation_id,billing_state,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			c.tenant, c.usageID, c.keyID, c.requestID, c.model.ID, c.model.UpstreamModel, c.model.Kind, stream, StatusPending,
-			c.model.Currency, c.model.InputPricePerMTok, c.model.OutputPricePerMTok, c.reserved, c.rsvID, state, c.start.UnixMilli())
-		return err
+	return retry(ctx, func(ctx context.Context) error {
+		return k.DB.WriteTx(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `INSERT INTO maas_usage(tenant_id,id,key_id,request_id,model,upstream_model,kind,stream,status,currency,
+				input_price,output_price,reserved,reservation_id,billing_state,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+				ON CONFLICT (tenant_id,id) DO NOTHING`,
+				c.tenant, c.usageID, c.keyID, c.requestID, c.model.ID, c.model.UpstreamModel, c.model.Kind, stream, StatusPending,
+				c.model.Currency, c.model.InputPricePerMTok, c.model.OutputPricePerMTok, c.reserved, c.rsvID, state, c.start.UnixMilli())
+			return err
+		})
 	})
 }
 
@@ -204,11 +290,28 @@ type outcome struct {
 	errorCode      string
 }
 
-// finish settles (charge) or releases the reservation and finalizes the row.
-// It runs on a context detached from the client.
+// finish settles (charge) or releases the reservation and finalizes the row,
+// exactly once per call, on contexts detached from the client. Transient
+// failures (store overload, database errors) are retried with backoff for at
+// most SettleTimeout and never past the reservation's expiry; a settlement
+// that still cannot be written moves the reservation to billing
+// reconciliation (MarkUncertain) and the row to status reconciling, so the
+// reservation cannot silently expire into free output.
 func (k *Kit) finish(parent context.Context, c *call, o outcome, charge bool) {
-	ctx, cancel := finalizeCtx(parent)
-	defer cancel()
+	if c.finished {
+		return
+	}
+	c.finished = true
+	budget := k.SettleTimeout
+	if budget <= 0 {
+		budget = 30 * time.Second
+	}
+	deadline := time.Now().Add(budget)
+	if c.rsvExpires > 0 {
+		if e := time.UnixMilli(c.rsvExpires).Add(-5 * time.Second); e.Before(deadline) {
+			deadline = e
+		}
+	}
 	state, cost, capped := BillingNone, int64(0), false
 	if charge {
 		cost = Cost(o.in, o.out, c.model.InputPricePerMTok, c.model.OutputPricePerMTok)
@@ -216,38 +319,103 @@ func (k *Kit) finish(parent context.Context, c *call, o outcome, charge bool) {
 		o.in, o.out = 0, 0
 	}
 	if c.rsvID != "" {
-		var err error
 		note := "maas " + c.usageID + " " + c.model.ID
+		ctx, cancel := context.WithDeadline(context.WithoutCancel(parent), deadline)
+		var err error
 		if charge {
 			if cost > c.reserved {
 				cost, capped = c.reserved, true
 			}
 			state = BillingSettled
-			_, err = k.Billing.Settle(ctx, c.tenant, "maas:"+c.usageID+":settle", c.rsvID, cost, note)
+			err = retry(ctx, func(ctx context.Context) error {
+				_, err := k.Billing.Settle(ctx, c.tenant, "maas:"+c.usageID+":settle", c.rsvID, cost, note)
+				return err
+			})
 		} else {
 			state = BillingReleased
-			_, err = k.Billing.Release(ctx, c.tenant, "maas:"+c.usageID+":release", c.rsvID, note)
+			err = retry(ctx, func(ctx context.Context) error {
+				_, err := k.Billing.Release(ctx, c.tenant, "maas:"+c.usageID+":release", c.rsvID, note)
+				return err
+			})
 		}
+		cancel()
 		if err != nil {
-			k.log().Error("maas billing finalize failed; reservation will expire", "usage_id", c.usageID, "tenant", c.tenant,
-				"state", state, "err", err)
-			state = BillingError
+			k.log().Error("maas billing finalize failed", "usage_id", c.usageID, "tenant", c.tenant, "want", state, "err", err)
+			state, cost = k.billingTruth(parent, c, charge && !definitive(err), cost, note)
+			if state == BillingUncertain {
+				o.status = StatusReconciling
+			}
 		}
 	}
 	if state != BillingSettled {
 		cost = 0
 	}
 	now := k.now()
-	err := k.DB.WriteTx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE maas_usage SET status=?, estimated=?, capped=?, input_tokens=?, output_tokens=?, cost=?,
-			billing_state=?, upstream_status=?, error_code=?, latency_ms=?, finished_at=? WHERE tenant_id=? AND id=? AND status=?`,
-			o.status, b2i(o.estimated), b2i(capped), o.in, o.out, cost, state, o.upstreamStatus, o.errorCode,
-			now.Sub(c.start).Milliseconds(), now.UnixMilli(), c.tenant, c.usageID, StatusPending)
+	var fin any = now.UnixMilli()
+	if o.status == StatusReconciling {
+		fin = nil
+	}
+	ctx, cancel := detached(parent, 15*time.Second)
+	defer cancel()
+	err := retry(ctx, func(ctx context.Context) error {
+		return k.DB.WriteTx(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE maas_usage SET status=?, estimated=?, capped=?, input_tokens=?, output_tokens=?, cost=?,
+				billing_state=?, upstream_status=?, error_code=?, latency_ms=?, finished_at=? WHERE tenant_id=? AND id=? AND status=?`,
+				o.status, b2i(o.estimated), b2i(capped), o.in, o.out, cost, state, o.upstreamStatus, o.errorCode,
+				now.Sub(c.start).Milliseconds(), fin, c.tenant, c.usageID, StatusPending)
+			return err
+		})
+	})
+	if err != nil {
+		// The row stays pending; Maintain finalizes it from the reservation.
+		k.log().Error("maas usage finalize failed; maintenance will finalize it", "usage_id", c.usageID, "tenant", c.tenant, "err", err)
+	}
+}
+
+// billingTruth is called when Settle/Release did not succeed. It reads the
+// reservation (an earlier attempt may have committed); if it is still
+// reserved and we meant to charge, it is marked uncertain for operator
+// reconciliation. It returns the row's billing state and cost.
+func (k *Kit) billingTruth(parent context.Context, c *call, markUncertain bool, cost int64, note string) (string, int64) {
+	ctx, cancel := detached(parent, 15*time.Second)
+	defer cancel()
+	var r = struct {
+		status  string
+		settled int64
+	}{}
+	err := retry(ctx, func(ctx context.Context) error {
+		rsv, err := k.Billing.GetReservation(ctx, c.tenant, c.rsvID)
+		if err == nil {
+			r.status = rsv.Status
+			if rsv.SettledAmount != nil {
+				r.settled = *rsv.SettledAmount
+			}
+		}
+		return err
+	})
+	if err == nil {
+		switch r.status {
+		case billing.StatusSettled:
+			return BillingSettled, r.settled
+		case billing.StatusReleased, billing.StatusExpired:
+			return BillingReleased, 0
+		case billing.StatusReconciling:
+			return BillingUncertain, 0
+		}
+	}
+	if !markUncertain {
+		return BillingError, 0 // release failed: the reservation expires (released)
+	}
+	err = retry(ctx, func(ctx context.Context) error {
+		_, err := k.Billing.MarkUncertain(ctx, c.tenant, "maas:"+c.usageID+":uncertain", c.rsvID,
+			fmt.Sprintf("%s: settle of %d failed; usage row %s", note, cost, c.usageID))
 		return err
 	})
 	if err != nil {
-		k.log().Error("maas usage finalize failed", "usage_id", c.usageID, "tenant", c.tenant, "err", err)
+		k.log().Error("maas mark uncertain failed; reservation will expire", "usage_id", c.usageID, "tenant", c.tenant, "err", err)
+		return BillingError, 0
 	}
+	return BillingUncertain, 0
 }
 
 func b2i(b bool) int {
@@ -282,7 +450,7 @@ func upstreamError(status int, msg string, retryAfter string) *httpx.Error {
 	return httpx.NewError(http.StatusBadGateway, "upstream_error", msg)
 }
 
-// upstreamMessage extracts error.message (or a short body) from an upstream error body.
+// upstreamMessage extracts error.message (or a string error) from a body.
 func upstreamMessage(b []byte) string {
 	var env struct {
 		Error json.RawMessage `json:"error"`
@@ -305,8 +473,25 @@ func upstreamMessage(b []byte) string {
 }
 
 // do runs a prepared and reserved call against the upstream and writes the
-// client response. Errors returned have not written anything to w.
+// client response. Errors returned have not written anything to w. Every path,
+// including a panic, finalizes the call (deferred guard).
 func (k *Kit) do(w http.ResponseWriter, r *http.Request, c *call, path string) error {
+	defer func() {
+		p := recover()
+		if !c.finished {
+			o := outcome{status: StatusFailed, errorCode: "internal_error"}
+			charge := false
+			if c.upstreamOK && c.stream {
+				o = outcome{status: StatusInterrupted, estimated: true, errorCode: "internal_error",
+					in: estimateTokens(c.inBytes), out: estimateTokens(c.outBytes)}
+				charge = true
+			}
+			k.finish(r.Context(), c, o, charge)
+		}
+		if p != nil {
+			panic(p)
+		}
+	}()
 	cfg := k.Config()
 	if c.model.APIKeyRef != "" {
 		s, err := config.ResolveSecret(c.model.APIKeyRef)
@@ -317,7 +502,13 @@ func (k *Kit) do(w http.ResponseWriter, r *http.Request, c *call, path string) e
 		}
 		c.apiSecret = s
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), cfg.UpstreamTimeout)
+	// A stream is tied to the client (a disconnect closes the upstream); a
+	// non-stream call is detached so its usage is known even if the client left.
+	parent := r.Context()
+	if !c.stream {
+		parent = context.WithoutCancel(parent)
+	}
+	ctx, cancel := context.WithTimeout(parent, cfg.UpstreamTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(c.model.BaseURL, "/")+path, bytes.NewReader(c.body))
 	if err != nil {
@@ -338,7 +529,7 @@ func (k *Kit) do(w http.ResponseWriter, r *http.Request, c *call, path string) e
 	}
 	resp, err := k.Client.Do(req)
 	if err != nil {
-		return k.failBeforeOutput(r, ctx, c, 0, err)
+		return k.failBeforeOutput(r, ctx, c, 0, "upstream_error", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -348,17 +539,29 @@ func (k *Kit) do(w http.ResponseWriter, r *http.Request, c *call, path string) e
 		return upstreamError(resp.StatusCode, msg, resp.Header.Get("Retry-After"))
 	}
 	if c.stream {
+		if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(strings.ToLower(ct), "text/event-stream") {
+			// A stream was requested but the upstream answered something else
+			// (typically a JSON error with status 200): failure, not charged.
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			msg := redact(upstreamMessage(b), c.apiSecret)
+			if msg == "" {
+				msg = "expected text/event-stream, got " + ct
+			}
+			k.finish(r.Context(), c, outcome{status: StatusFailed, upstreamStatus: resp.StatusCode, errorCode: "upstream_bad_response"}, false)
+			return httpx.NewError(http.StatusBadGateway, "upstream_error", "upstream: "+msg)
+		}
+		c.upstreamOK = true
 		k.relayStream(w, r, ctx, c, resp)
 		return nil
 	}
 	return k.relayJSON(w, r, ctx, c, resp)
 }
 
-// failBeforeOutput handles a transport error before anything was delivered:
+// failBeforeOutput handles a transport error before the upstream answered:
 // release, row failed.
-func (k *Kit) failBeforeOutput(r *http.Request, ctx context.Context, c *call, status int, err error) error {
+func (k *Kit) failBeforeOutput(r *http.Request, ctx context.Context, c *call, status int, code string, err error) error {
 	switch {
-	case r.Context().Err() != nil:
+	case c.stream && r.Context().Err() != nil:
 		k.finish(r.Context(), c, outcome{status: StatusFailed, upstreamStatus: status, errorCode: "client_closed"}, false)
 		return errClientGone
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
@@ -366,7 +569,7 @@ func (k *Kit) failBeforeOutput(r *http.Request, ctx context.Context, c *call, st
 		return httpx.NewError(http.StatusGatewayTimeout, "upstream_timeout", "upstream did not answer within maas.upstream_timeout")
 	}
 	k.log().Warn("maas upstream request failed", "model", c.model.ID, "usage_id", c.usageID, "err", redact(err.Error(), c.apiSecret))
-	k.finish(r.Context(), c, outcome{status: StatusFailed, upstreamStatus: status, errorCode: "upstream_error"}, false)
+	k.finish(r.Context(), c, outcome{status: StatusFailed, upstreamStatus: status, errorCode: code}, false)
 	return httpx.NewError(http.StatusBadGateway, "upstream_error", "upstream unavailable")
 }
 
@@ -426,48 +629,127 @@ func contentBytes(choices json.RawMessage) int64 {
 	return n
 }
 
+var errBadJSON = errors.New("not a JSON object")
+
+// topLevel scans a JSON object once and returns the byte spans of the values
+// of the wanted top-level keys (the span may include the ':' and whitespace).
+// Other values are skipped through one reused buffer, so the body is not
+// decoded into a map and re-encoded.
+func topLevel(b []byte, want ...string) (map[string][2]int, error) {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, errBadJSON
+	}
+	out := map[string][2]int{}
+	var skip json.RawMessage
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		key, ok := t.(string)
+		if !ok {
+			return nil, errBadJSON
+		}
+		start := int(dec.InputOffset())
+		if err := dec.Decode(&skip); err != nil {
+			return nil, err
+		}
+		for _, w := range want {
+			if w == key {
+				out[key] = [2]int{start, int(dec.InputOffset())}
+			}
+		}
+	}
+	if t, err := dec.Token(); err != nil || t != json.Delim('}') {
+		return nil, errBadJSON
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errBadJSON
+	}
+	return out, nil
+}
+
+func spanValue(b []byte, s [2]int, ok bool) []byte {
+	if !ok {
+		return nil
+	}
+	v := bytes.TrimSpace(b[s[0]:s[1]])
+	return bytes.TrimSpace(bytes.TrimPrefix(v, []byte(":")))
+}
+
 func (k *Kit) relayJSON(w http.ResponseWriter, r *http.Request, ctx context.Context, c *call, resp *http.Response) error {
 	limit := k.Config().MaxResponseBytes
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return k.failBeforeOutput(r, ctx, c, resp.StatusCode, err)
+		return k.failBeforeOutput(r, ctx, c, resp.StatusCode, "upstream_bad_response", err)
 	}
-	var body map[string]json.RawMessage
-	if int64(len(b)) > limit || json.Unmarshal(b, &body) != nil || body == nil {
-		k.finish(r.Context(), c, outcome{status: StatusFailed, upstreamStatus: resp.StatusCode, errorCode: "upstream_bad_response"}, false)
-		return httpx.NewError(http.StatusBadGateway, "upstream_error", "upstream returned an invalid or too large response")
+	bad := func(code, msg string) error {
+		k.finish(r.Context(), c, outcome{status: StatusFailed, upstreamStatus: resp.StatusCode, errorCode: code}, false)
+		return httpx.NewError(http.StatusBadGateway, "upstream_error", msg)
 	}
+	if int64(len(b)) > limit {
+		return bad("upstream_too_large", "upstream response exceeds maas.max_response_bytes")
+	}
+	spans, err := topLevel(b, "model", "usage", "error", "choices")
+	if err != nil {
+		return bad("upstream_bad_response", "upstream returned an invalid response")
+	}
+	if e := spanValue(b, spans["error"], hasKey(spans, "error")); len(e) > 0 && !isNull(e) {
+		// 200 with an error object: the upstream failed; not charged.
+		msg := redact(upstreamMessage(b), c.apiSecret)
+		if msg == "" {
+			msg = "error"
+		}
+		return bad("upstream_error_body", "upstream: "+msg)
+	}
+	c.upstreamOK = true
 	var u *usage
-	_ = json.Unmarshal(body["usage"], &u)
+	_ = json.Unmarshal(spanValue(b, spans["usage"], hasKey(spans, "usage")), &u)
 	o := outcome{status: StatusSucceeded, upstreamStatus: resp.StatusCode}
 	var ok bool
 	if o.in, o.out, ok = u.tokens(c.model.Kind); !ok {
 		o.estimated = true
 		o.in = estimateTokens(c.inBytes)
-		o.out = estimateTokens(contentBytes(body["choices"]))
+		o.out = estimateTokens(contentBytes(spanValue(b, spans["choices"], hasKey(spans, "choices"))))
 		if c.model.Kind == KindEmbeddings {
 			o.out = 0
 		}
 	}
-	if _, ok := body["model"]; ok {
-		body["model"], _ = json.Marshal(c.model.ID)
-	}
-	out, err := json.Marshal(body)
-	if err != nil {
-		return err
-	}
-	// Charged once the upstream produced the response, before delivery.
+	// Charged once the upstream produced the response, before delivery (the
+	// call ran detached from the client, so a client that left is charged too).
 	k.finish(r.Context(), c, o, true)
+	parts := [][]byte{b}
+	if s, ok := spans["model"]; ok {
+		model, _ := json.Marshal(c.model.ID)
+		parts = [][]byte{b[:s[0]], []byte(":"), model, b[s[1]:]}
+	}
+	n := 0
+	for _, p := range parts {
+		n += len(p)
+	}
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", strconv.Itoa(n))
 	w.Header().Set("X-Usage-Id", c.usageID)
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(append(out, '\n'))
+	for _, p := range parts {
+		if _, err := w.Write(p); err != nil {
+			break
+		}
+	}
 	return nil
 }
 
+func hasKey(m map[string][2]int, k string) bool { _, ok := m[k]; return ok }
+
+// testHookChunk, when set by tests, runs after each forwarded stream chunk.
+var testHookChunk atomic.Pointer[func()]
+
 // relayStream forwards SSE chunks as they arrive (flushing each one), parses
-// the final usage chunk and settles. Output delivered before a cut is
-// charged by estimate.
+// the final usage chunk and settles. Once the upstream accepted the request
+// (2xx event stream), a client disconnect or missing usage is charged by
+// estimate (input estimate + output delivered so far); upstream failures
+// before any output are released.
 func (k *Kit) relayStream(w http.ResponseWriter, r *http.Request, ctx context.Context, c *call, resp *http.Response) {
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
@@ -480,8 +762,6 @@ func (k *Kit) relayStream(w http.ResponseWriter, r *http.Request, ctx context.Co
 
 	var (
 		u         *usage
-		outBytes  int64
-		done      bool
 		clientErr bool
 		errCode   string
 	)
@@ -498,7 +778,7 @@ func (k *Kit) relayStream(w http.ResponseWriter, r *http.Request, ctx context.Co
 		return true
 	}
 	sc := bufio.NewScanner(resp.Body)
-	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	sc.Buffer(make([]byte, 0, 4096), k.Config().MaxStreamLineBytes)
 	for sc.Scan() {
 		line := sc.Bytes()
 		if !bytes.HasPrefix(line, []byte("data:")) {
@@ -506,7 +786,6 @@ func (k *Kit) relayStream(w http.ResponseWriter, r *http.Request, ctx context.Co
 		}
 		data := bytes.TrimSpace(line[5:])
 		if string(data) == "[DONE]" {
-			done = true
 			write([]byte("data: [DONE]\n\n"))
 			break
 		}
@@ -527,12 +806,15 @@ func (k *Kit) relayStream(w http.ResponseWriter, r *http.Request, ctx context.Co
 			if !c.wantUsage {
 				delete(chunk, "usage")
 				var cs []json.RawMessage
-				if json.Unmarshal(chunk["choices"], &cs) == nil && len(cs) == 0 {
+				if isNull(chunk["choices"]) || json.Unmarshal(chunk["choices"], &cs) == nil && len(cs) == 0 {
 					continue // the usage-only chunk the client did not ask for
 				}
 			}
 		}
-		outBytes += contentBytes(chunk["choices"])
+		if isNull(chunk["choices"]) {
+			chunk["choices"] = json.RawMessage("[]") // clients index choices unconditionally
+		}
+		c.outBytes += contentBytes(chunk["choices"])
 		if _, ok := chunk["model"]; ok {
 			chunk["model"] = model
 		}
@@ -543,9 +825,15 @@ func (k *Kit) relayStream(w http.ResponseWriter, r *http.Request, ctx context.Co
 		if !write(append(append([]byte("data: "), b...), '\n', '\n')) {
 			break
 		}
+		if f := testHookChunk.Load(); f != nil {
+			(*f)()
+		}
 	}
 	scanErr := sc.Err()
 	clientGone := clientErr || r.Context().Err() != nil
+	if clientGone {
+		resp.Body.Close() // stop the upstream generating for nobody
+	}
 	timedOut := !clientGone && errors.Is(ctx.Err(), context.DeadlineExceeded)
 	switch {
 	case clientGone:
@@ -558,22 +846,23 @@ func (k *Kit) relayStream(w http.ResponseWriter, r *http.Request, ctx context.Co
 		write(sseError("upstream_error", "upstream stream broken"))
 	}
 	o := outcome{status: StatusSucceeded, upstreamStatus: resp.StatusCode, errorCode: errCode}
-	in, out, exact := u.tokens(KindChat)
 	if errCode != "" {
 		o.status = StatusInterrupted
 	}
-	_ = done // a stream ending without [DONE] but cleanly (EOF) counts as complete
+	in, out, exact := u.tokens(KindChat)
 	switch {
 	case exact:
 		o.in, o.out = in, out
-	case errCode != "" && outBytes == 0:
-		// Nothing delivered: not charged.
+	case errCode != "" && !clientGone && c.outBytes == 0:
+		// The upstream failed before producing anything: not charged.
 		o.status = StatusFailed
 		k.finish(r.Context(), c, o, false)
 		return
 	default:
+		// Missing usage or a client that left: the upstream accepted the
+		// request, so at least the input estimate is charged.
 		o.estimated = true
-		o.in, o.out = estimateTokens(c.inBytes), estimateTokens(outBytes)
+		o.in, o.out = estimateTokens(c.inBytes), estimateTokens(c.outBytes)
 	}
 	k.finish(r.Context(), c, o, true)
 }

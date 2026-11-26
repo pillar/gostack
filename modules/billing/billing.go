@@ -53,6 +53,9 @@ const (
 type Service struct {
 	DB  *store.DB
 	Now func() time.Time
+	// IdempotencyRetention is how long idempotency records are kept
+	// (billing.idempotency_retention; 0 = DefaultIdempotencyRetention).
+	IdempotencyRetention time.Duration
 }
 
 type Account struct {
@@ -322,6 +325,11 @@ func applyBalance(ctx context.Context, tx *sql.Tx, tenant string, e *Entry, now 
 	if _, err := tx.ExecContext(ctx, `INSERT INTO billing_ledger_entries(id,tenant_id,account_id,type,amount,delta_available,delta_reserved,reservation_id,idempotency_key,note,created_at,seq)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,(SELECT version FROM billing_accounts WHERE tenant_id=? AND id=?))`,
 		e.ID, tenant, e.AccountID, e.Type, e.Amount, e.DeltaAvailable, e.DeltaReserved, resID, e.IdempotencyKey, e.Note, now, tenant, e.AccountID); err != nil {
+		if store.IsUniqueViolation(err) {
+			// The ledger keeps every key forever: a key whose idempotency
+			// record was purged (retention) can never apply a second time.
+			return Account{}, httpx.Conflict("idempotency_key_reused", "idempotency key was already used (its stored result is past billing.idempotency_retention)")
+		}
 		return Account{}, err
 	}
 	return getAccount(ctx, tx, tenant, e.AccountID)
@@ -664,14 +672,62 @@ func (s *Service) ExpireReservations(ctx context.Context, limit int) (int, error
 	return n, err
 }
 
-// Maintain runs the expiry sweeper; call it from a periodic maintenance loop.
+// Maintain runs the expiry sweeper and the idempotency retention cleanup;
+// call it from a periodic maintenance loop.
 func (s *Service) Maintain(ctx context.Context) error {
 	for {
 		n, err := s.ExpireReservations(ctx, 500)
-		if err != nil || n < 500 {
+		if err != nil {
 			return err
 		}
+		if n < 500 {
+			break
+		}
 	}
+	_, err := s.PurgeIdempotency(ctx)
+	return err
+}
+
+// DefaultIdempotencyRetention is used when Service.IdempotencyRetention is 0.
+const DefaultIdempotencyRetention = 30 * 24 * time.Hour
+
+const purgeBatch = 1000
+
+// PurgeIdempotency deletes idempotency records older than the retention
+// (IdempotencyRetention, default 30 days; always longer than
+// MaxReservationTTL) in batches of 1000 rows per transaction, at most 100
+// batches per call. A key retried after its record was purged no longer
+// replays the stored result: a key that wrote a ledger entry is refused with
+// 409 idempotency_key_reused (the ledger keeps keys unique forever), other
+// operations run again (CreateAccount then reports account_exists). It
+// returns the rows deleted.
+func (s *Service) PurgeIdempotency(ctx context.Context) (int64, error) {
+	ret := s.IdempotencyRetention
+	if ret <= 0 {
+		ret = DefaultIdempotencyRetention
+	}
+	cutoff := s.now().Add(-ret).UnixMilli()
+	var total int64
+	for i := 0; i < 100; i++ {
+		var n int64
+		err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
+			res, err := tx.ExecContext(ctx, `DELETE FROM billing_idempotency WHERE (tenant_id, key) IN
+				(SELECT tenant_id, key FROM billing_idempotency WHERE created_at<? ORDER BY created_at LIMIT ?)`, cutoff, purgeBatch)
+			if err != nil {
+				return err
+			}
+			n, err = res.RowsAffected()
+			return err
+		})
+		if err != nil {
+			return total, err
+		}
+		total += n
+		if n < purgeBatch {
+			break
+		}
+	}
+	return total, nil
 }
 
 // Reconcile compares stored balances with ledger sums and with open

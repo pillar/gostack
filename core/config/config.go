@@ -275,10 +275,11 @@ func Defaults() Config {
 			AccountRatePerMinute: 10,
 			MaxConcurrentHashes:  2,
 		}},
-		Agent: defaultAgent(),
-		Web:   defaultWeb(),
-		Maas:  defaultMaas(),
-		SaaS:  defaultSaaS(),
+		Agent:   defaultAgent(),
+		Web:     defaultWeb(),
+		Maas:    defaultMaas(),
+		SaaS:    defaultSaaS(),
+		Billing: BillingConfig{IdempotencyRetention: 30 * 24 * time.Hour},
 	}
 }
 

@@ -21,8 +21,14 @@ type MaasConfig struct {
 	// MaxRequestBytes bounds a request body; it also bounds the input token
 	// upper bound used for the reservation (1 byte >= 1 token for text).
 	MaxRequestBytes int64 `yaml:"max_request_bytes" json:"max_request_bytes"`
-	// MaxResponseBytes bounds a non-streaming upstream response body.
+	// MaxResponseBytes bounds a non-streaming upstream response body (held in
+	// memory once per in-flight request; default 4 MiB, max 16 MiB).
 	MaxResponseBytes int64 `yaml:"max_response_bytes" json:"max_response_bytes"`
+	// MaxStreamLineBytes bounds one SSE line of an upstream stream (default 1 MiB).
+	MaxStreamLineBytes int `yaml:"max_stream_line_bytes" json:"max_stream_line_bytes"`
+	// BodyReadTimeout bounds reading the client request body (slow-body
+	// guard); the tenant's in-flight slot is held meanwhile.
+	BodyReadTimeout time.Duration `yaml:"body_read_timeout" json:"body_read_timeout"`
 	// UpstreamTimeout bounds one upstream call including a whole stream.
 	UpstreamTimeout time.Duration `yaml:"upstream_timeout" json:"upstream_timeout"`
 	// ReservationTTL is the billing reservation lifetime; it must outlast
@@ -57,6 +63,11 @@ type MaasModel struct {
 	// max_completion_tokens; MaxOutputTokens caps what a request may ask for.
 	DefaultMaxOutputTokens int64 `yaml:"default_max_output_tokens" json:"default_max_output_tokens"`
 	MaxOutputTokens        int64 `yaml:"max_output_tokens" json:"max_output_tokens"`
+	// AllowNonTextInput accepts message content parts other than text (image,
+	// audio, file) and message fields beyond role/content/name/tool calls.
+	// Their token cost is NOT bounded by the request size: the charge is
+	// capped at the reservation, so enabling it can under-charge.
+	AllowNonTextInput bool `yaml:"allow_non_text_input" json:"allow_non_text_input"`
 	// Disabled hides the model from /v1/models and rejects requests for it.
 	Disabled bool `yaml:"disabled" json:"disabled"`
 }
@@ -65,8 +76,8 @@ type MaasModel struct {
 const MaasMaxPricePerMTok = 10_000_000_000
 
 func defaultMaas() MaasConfig {
-	return MaasConfig{RatePerMinute: 60, MaxConcurrentPerTenant: 4, MaxRequestBytes: 512 << 10, MaxResponseBytes: 16 << 20,
-		UpstreamTimeout: 2 * time.Minute, ReservationTTL: 15 * time.Minute}
+	return MaasConfig{RatePerMinute: 60, MaxConcurrentPerTenant: 4, MaxRequestBytes: 512 << 10, MaxResponseBytes: 4 << 20,
+		MaxStreamLineBytes: 1 << 20, BodyReadTimeout: 10 * time.Second, UpstreamTimeout: 2 * time.Minute, ReservationTTL: 15 * time.Minute}
 }
 
 func validMaasModelID(s string) bool {
@@ -113,8 +124,14 @@ func (c Config) validateMaas() []error {
 	if m.MaxRequestBytes < 1024 || m.MaxRequestBytes > 16<<20 {
 		add("maas.max_request_bytes must be within [1KiB, 16MiB]")
 	}
-	if m.MaxResponseBytes < 1024 || m.MaxResponseBytes > 256<<20 {
-		add("maas.max_response_bytes must be within [1KiB, 256MiB]")
+	if m.MaxResponseBytes < 1024 || m.MaxResponseBytes > 16<<20 {
+		add("maas.max_response_bytes must be within [1KiB, 16MiB]")
+	}
+	if m.MaxStreamLineBytes < 4<<10 || m.MaxStreamLineBytes > 16<<20 {
+		add("maas.max_stream_line_bytes must be within [4KiB, 16MiB]")
+	}
+	if m.BodyReadTimeout < 100*time.Millisecond || m.BodyReadTimeout > 5*time.Minute {
+		add("maas.body_read_timeout must be within [100ms, 5m]")
 	}
 	if m.UpstreamTimeout < time.Second || m.UpstreamTimeout > time.Hour {
 		add("maas.upstream_timeout must be within [1s, 1h]")

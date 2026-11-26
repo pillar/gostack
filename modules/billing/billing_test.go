@@ -456,3 +456,44 @@ func TestHTTP(t *testing.T) {
 	st, b, _ = do("GET", "/v1/billing/reservations/"+rid, k2, "", "")
 	expect(404, "not_found", st, b)
 }
+
+// Idempotency records older than the retention are purged in batches; newer
+// ones keep replaying, and a purged key runs as a fresh operation.
+func TestIdempotencyRetention(t *testing.T) {
+	s, clk := newService(t)
+	s.IdempotencyRetention = 8 * 24 * time.Hour
+	ctx := context.Background()
+	m := must(t)
+	m(s.CreateAccount(ctx, "t", "create", "a", "USD"))
+	for i := 0; i < 5; i++ {
+		m(s.Credit(ctx, "t", fmt.Sprintf("old-%d", i), "a", 1, ""))
+	}
+	clk.Add(5 * 24 * time.Hour)
+	m(s.Credit(ctx, "t", "new", "a", 1, ""))
+	clk.Add(4 * 24 * time.Hour) // old records are 9 days old, "new" is 4 days old
+	n, err := s.PurgeIdempotency(ctx)
+	if err != nil || n != 6 { // create + 5 old credits
+		t.Fatalf("purged %d, %v", n, err)
+	}
+	if r := m(s.Credit(ctx, "t", "new", "a", 1, "")); !r.Replayed {
+		t.Fatal("record inside retention not replayed")
+	}
+	// A purged key that wrote a ledger entry can never apply twice.
+	if _, err := s.Credit(ctx, "t", "old-0", "a", 1, ""); code(err) != "idempotency_key_reused" {
+		t.Fatalf("purged ledger key: %v", err)
+	}
+	// A purged key without a ledger entry runs again (here: account exists).
+	if _, err := s.CreateAccount(ctx, "t", "create", "a", "USD"); code(err) != "account_exists" {
+		t.Fatalf("purged create key: %v", err)
+	}
+	m(s.Credit(ctx, "t", "fresh", "a", 1, ""))
+	if err := s.Maintain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := s.GetAccount(ctx, "t", "a"); a.Available != 7 {
+		t.Fatalf("available %d", a.Available)
+	}
+	if ms, err := s.Reconcile(ctx, "t"); err != nil || len(ms) != 0 {
+		t.Fatalf("reconcile %v %v", ms, err)
+	}
+}

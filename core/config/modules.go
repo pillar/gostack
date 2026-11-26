@@ -175,6 +175,11 @@ type AssetsConfig struct {
 
 type BillingConfig struct {
 	Enabled bool `yaml:"enabled" json:"enabled"`
+	// IdempotencyRetention is how long billing idempotency records are kept
+	// (default 720h; must exceed the 168h maximum reservation TTL). A key
+	// retried after its record was purged no longer replays; one that wrote a
+	// ledger entry gets 409 idempotency_key_reused (ledger keys stay unique).
+	IdempotencyRetention time.Duration `yaml:"idempotency_retention" json:"idempotency_retention"`
 }
 
 type StorageConfig struct {
@@ -213,6 +218,9 @@ func (c Config) validateModules() []error {
 	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 	if len(c.Game.Modules) > 0 && !slices.Contains(c.Kits, "game") {
 		add("game.modules requires kits: [game]")
+	}
+	if r := c.Billing.IdempotencyRetention; r <= 7*24*time.Hour || r > 10*365*24*time.Hour {
+		add("billing.idempotency_retention must be > 168h (the maximum reservation TTL) and <= 87600h")
 	}
 	seen := map[string]bool{}
 	for _, m := range c.Game.Modules {

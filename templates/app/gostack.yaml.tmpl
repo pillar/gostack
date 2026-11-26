@@ -120,7 +120,9 @@ maas:
   rate_per_minute: 60          # per API key (hot-reloadable)
   max_concurrent_per_tenant: 4 # in-flight upstream calls per tenant, per instance
   max_request_bytes: 524288    # also the input-token upper bound of the reservation
-  max_response_bytes: 16777216
+  max_response_bytes: 4194304  # non-stream upstream body, held in memory per request (max 16 MiB)
+  max_stream_line_bytes: 1048576
+  body_read_timeout: 10s       # slow-body guard; the tenant's slot is held while reading
   upstream_timeout: 2m         # whole upstream call including a stream
   reservation_ttl: 15m         # >= upstream_timeout + 1m
   models:                      # hot-reloadable as a whole
@@ -134,8 +136,10 @@ maas:
       output_price_per_mtok: 150
       default_max_output_tokens: 1024
       max_output_tokens: 4096
+      allow_non_text_input: false               # true accepts image/audio parts: their cost is NOT bounded (under-charge risk)
 billing:
   enabled: true
+  idempotency_retention: 720h  # > 168h; older records are purged by periodic maintenance
 {{else if .SaaS}}kits: [saas]
 # SaaSKit (GoStack docs/api/saas.md): organizations, members, invites, org API keys,
 # plan subscriptions charged against the org's prepaid billing balance (account
