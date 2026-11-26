@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pillar/gostack/adapters/store"
 	"net/http"
 	"sort"
 	"time"
@@ -314,7 +315,7 @@ func (m *Module) result(w http.ResponseWriter, r *http.Request, key auth.APIKey)
 	roomID := r.PathValue("room")
 	var out []byte
 	var replayed bool
-	err = m.fenced(ctx, key, roomID, req.Token, true, func(tx *sql.Tx, rm room, now int64) error {
+	settle := func(tx *sql.Tx, rm room, now int64) error {
 		out, replayed = nil, false
 		if rm.Status == "settled" {
 			var prev, resp string
@@ -406,7 +407,15 @@ func (m *Module) result(w http.ResponseWriter, r *http.Request, key auth.APIKey)
 		}
 		out = resp
 		return nil
-	})
+	}
+	err = m.fenced(ctx, key, roomID, req.Token, true, settle)
+	if store.IsUniqueViolation(err) {
+		// A concurrent settlement of the same room committed between our read
+		// and our insert (PostgreSQL reports 23505, not a serialization
+		// failure, for that race). Run again: it sees the settled room and
+		// replays the stored result or returns already_settled.
+		err = m.fenced(ctx, key, roomID, req.Token, true, settle)
+	}
 	if err != nil {
 		return err
 	}
