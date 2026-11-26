@@ -36,7 +36,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return app.ExitOK
 	}
 	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
-		fmt.Fprint(stdout, "Usage: gostack init <name> [--profile lite] [--kit game|agent|web] [--module path] [--gostack-path dir] [--dir dir]\n       gostack [global flags] <command>\n\n")
+		fmt.Fprint(stdout, "Usage: gostack init <name> [--profile lite] [--kit game|agent|web|saas] [--module path] [--gostack-path dir] [--dir dir]\n       gostack [global flags] <command>\n\n")
 		args = []string{"help"}
 	}
 	return app.Main(args, app.Hooks{}, app.Env{Stdout: stdout, Stderr: stderr, Getenv: os.LookupEnv})
@@ -47,7 +47,7 @@ var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 type tmplData struct {
 	Name, Module, GoStackVersion, Replace string
 	Kit                                   string
-	Game, Agent, Web                      bool
+	Game, Agent, Web, SaaS                bool
 }
 
 // initProject renders the skeleton. It never overwrites: if any target file
@@ -60,7 +60,7 @@ func initProject(args []string, stdout io.Writer) error {
 	fs_ := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs_.SetOutput(io.Discard)
 	profile := fs_.String("profile", "lite", "deployment profile")
-	kit := fs_.String("kit", "", "business kit (game, agent, web)")
+	kit := fs_.String("kit", "", "business kit (game, agent, web, saas)")
 	module := fs_.String("module", "", "Go module path (default: name)")
 	dir := fs_.String("dir", "", "target directory (default: ./<name>)")
 	local := fs_.String("gostack-path", "", "local GoStack checkout to use via a replace directive")
@@ -75,12 +75,12 @@ func initProject(args []string, stdout io.Writer) error {
 		return fmt.Errorf("profile %q is not implemented (implemented: lite)", *profile)
 	}
 	switch *kit {
-	case "", "game", "agent", "web":
+	case "", "game", "agent", "web", "saas":
 	default:
-		return fmt.Errorf("kit %q is not implemented (implemented: game, agent, web)", *kit)
+		return fmt.Errorf("kit %q is not implemented (implemented: game, agent, web, saas)", *kit)
 	}
 	d := tmplData{Name: name, Module: *module, GoStackVersion: *version, Kit: *kit,
-		Game: *kit == "game", Agent: *kit == "agent", Web: *kit == "web"}
+		Game: *kit == "game", Agent: *kit == "agent", Web: *kit == "web", SaaS: *kit == "saas"}
 	if d.GoStackVersion == "" && *local != "" {
 		d.GoStackVersion = "v0.0.0" // satisfied by the replace directive
 	}

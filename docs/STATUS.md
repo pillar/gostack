@@ -73,6 +73,13 @@
 | AgentKit（`kits/agent`，`docs/api/agent.md`） | 已实现（P1） | run_id、步骤（llm/tool/wait）状态与 attempt、每步 checkpoint（大输出进对象存储）、回放式恢复（租约过期由另一 worker 接管，已完成步骤不重跑，旧 worker 被 owner_token 隔离）、不确定结果的非幂等工具调用（worker 丢失租约，或调用在 `step_timeout`/步骤 ctx 结束后失败）进入 `needs_reconciliation` 并由人工 resolve（重试型工作流不会以新 key 重发）、幂等工具同 key 重发、取消（步骤间 + 步骤 ctx）、运行截止与单步超时、`max_steps`/`max_cost_units` 预算、租户与工作流并发上限、租约前让出续跑任务、密钥引用解析与错误脱敏、追加型工具调用审计、HTTP（`agent` scope，租户来自 key）。不提供 exactly-once；工作流版本化、步骤自动重试策略、已完成 run 的保留清理未实现 |
 | WebKit（`kits/web`，`docs/api/web.md`） | 已实现（P1） | 站点/页面/文章、不可变修订、slug 租户内唯一、draft→scheduled→published→archived（定时发布走 jobs，过期任务无效）、SEO 元数据、公开读 + sitemap.xml + robots.txt（ETag/304、Cache-Control）；订单状态机示例（billing 预留→结算、取消/退款补偿至多一次、事件追加日志；支付中断超过预留 TTL 后重试会释放过期预留并以新支付代次（迁移 0020 `pay_generation`）重新预留，仍只扣一次）；webhook outbox（同事务入队、HMAC 签名、退避重试、重复任务不重发、SSRF 防护：显式拒绝 IPv4/IPv6 特殊用途地址段（含 CGNAT `100.64/10`、NAT64/6to4/映射地址按内嵌 IPv4 判断），拨号时检查解析后的 IP、创建时检查字面 IP；默认投递客户端每个 Kit 只建一次并复用）；管理端 API key（`web` scope）或编辑者 web 会话（CSRF）。非 CMS/电商：无编辑器 UI、媒体库、商品目录、真实支付渠道、正文 HTML 清洗 |
 
+## SaaSKit（2026-11-26）
+验证环境：本机 macOS arm64，Go 1.27.4，PostgreSQL 17.11（临时集群），Valkey 9.2.0（临时实例）。命令：`GOSTACK_TEST_POSTGRES_DSN=… GOSTACK_TEST_VALKEY_ADDR=… ./scripts/ci.sh` 全部通过（SQLite、PostgreSQL+Valkey、PostgreSQL 三轮 `go test -race -count=1 ./...`，`TestSchemaEquivalence` 含迁移 0022）。生成项目 `gostack init x --kit saas --gostack-path .` 在本机 `go mod tidy` + `go build` + `config validate` + `migrate up` 通过，`serve` 后用 curl 走通：注册两个用户、无 CSRF 创建组织被拒（403 csrf_failed）、建组织、非成员 404、邀请（大小写不同的邮箱）并接受、重复接受 409 invite_used、订阅带试用套餐、权益查询、`billing` scope 被拒（403 scope_not_allowed）、降级最后一个 owner 被拒（409 last_owner）、运营 billing key 充值后余额可读、审计日志。
+
+| 能力 | 状态 | 说明 |
+|---|---|---|
+| SaaSKit（`kits/saas`，`docs/api/saas.md`） | 已实现 | 组织 = 租户（org id 作为 billing / API key 的 tenant）；owner/admin/member 权限矩阵；至少一个 owner（事务内检查 + 组织行版本号，PG 并发降级/退出测试）；邀请（只存 token 摘要、单次、过期、可撤销、邮箱按 webauth 规则归一后必须匹配、`OnInvite` 提交后回调，GoStack 不发邮件）；组织 API key（scope 白名单 `saas.api_key_scopes`，配置拒绝 `billing`，撤销即时生效，审计同事务）；配置化套餐（月/年、试用、权益）；订阅 trialing→active→past_due→canceled，订阅/换套餐即时扣全价（不按比例），期末取消/恢复；续费 jobs 在期末执行，`billing.DebitTx`（新增，同事务扣费）用幂等键 `saas-sub:<id>:<n>` 与状态推进同事务提交，任务重复或并发执行只扣一次（账本对账测试）；余额不足 → past_due（宽限期内保留权益，按 `retry_interval` 重试，充值后恢复）→ 宽限结束取消；只追加审计（触发器）。HTTP 全部走 webauth 会话 + CSRF，非成员 404。不提供：真实支付渠道、按比例计费、管理后台 UI、邮件发送、SSO/SAML；续费任务死信后需人工 `jobs replay`（无周期性补偿扫描） |
+
 ## 验收项对照
 - A01 构建：linux amd64/arm64 交叉编译通过，迁移与模板内嵌；未在 Linux 实机运行。
 - A02 数据库：每连接 PRAGMA、读库拒写、迁移重复执行与漂移检测、两方言 schema 等价——通过。

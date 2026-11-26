@@ -2,8 +2,11 @@
 package main
 
 import (
-{{- if .Agent}}
+{{- if or .Agent .SaaS}}
 	"context"
+{{- end}}
+{{- if .SaaS}}
+	"log/slog"
 {{- end}}
 	"net/http"
 	"os"
@@ -12,6 +15,9 @@ import (
 	"github.com/pillar/gostack/core/httpx"
 {{- if .Agent}}
 	"github.com/pillar/gostack/kits/agent"
+{{- end}}
+{{- if .SaaS}}
+	"github.com/pillar/gostack/kits/saas"
 {{- end}}
 )
 
@@ -42,6 +48,15 @@ func main() {
 					return r.SetOutput(map[string]any{"echo": string(out)})
 				},
 			},
+		},
+{{- end}}
+{{- if .SaaS}}
+		// GoStack sends no email. Deliver invite tokens here (e.g. through your mail
+		// provider) as a link to your accept page, which POSTs {"token": ...} to
+		// /v1/orgs/invites/accept. Runs after the invite is committed; errors are only logged.
+		SaaSInvite: func(ctx context.Context, inv saas.Invite, token string) error {
+			slog.InfoContext(ctx, "org invite created; deliver the token out of band", "org", inv.OrgID, "invite", inv.ID)
+			return nil
 		},
 {{- end}}
 	}

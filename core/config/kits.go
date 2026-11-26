@@ -87,5 +87,146 @@ func (c Config) validateKits() []error {
 			add("production: web.webhook_allow_private_networks enables SSRF to internal addresses; not allowed")
 		}
 	}
+	errs = append(errs, c.validateSaaS()...)
+	return errs
+}
+
+// SaaSConfig configures SaaSKit (kits: [saas]); see docs/api/saas.md. It
+// requires auth.web.enabled (users, sessions) and billing.enabled (org
+// balances that subscriptions are charged against).
+type SaaSConfig struct {
+	// Plans are the subscription plans; ids are stored in subscriptions, so
+	// do not reuse an id for a different offer.
+	Plans []SaaSPlan `yaml:"plans" json:"plans"`
+	// APIKeyScopes is the allowlist of scopes org owners/admins may put on
+	// org API keys. "billing" is refused: a key with it could credit the
+	// org's own balance.
+	APIKeyScopes []string `yaml:"api_key_scopes" json:"api_key_scopes"`
+	// GracePeriod: a past_due subscription keeps its entitlements and is
+	// retried every RetryInterval until period end + GracePeriod, then canceled.
+	GracePeriod   time.Duration `yaml:"grace_period" json:"grace_period"`
+	RetryInterval time.Duration `yaml:"retry_interval" json:"retry_interval"`
+	// InviteTTL is how long an invite token can be accepted.
+	InviteTTL time.Duration `yaml:"invite_ttl" json:"invite_ttl"`
+	// MaxOrgsPerUser bounds the organizations one user can create.
+	MaxOrgsPerUser int `yaml:"max_orgs_per_user" json:"max_orgs_per_user"`
+}
+
+// SaaSPlan is one subscription plan. Price is in integer minor units of
+// Currency per Period; 0 is a free plan (never charged).
+type SaaSPlan struct {
+	ID           string           `yaml:"id" json:"id"`
+	Name         string           `yaml:"name" json:"name"`
+	Price        int64            `yaml:"price" json:"price"`
+	Currency     string           `yaml:"currency" json:"currency"`
+	Period       string           `yaml:"period" json:"period"` // month | year
+	TrialDays    int              `yaml:"trial_days" json:"trial_days"`
+	Entitlements map[string]int64 `yaml:"entitlements" json:"entitlements"`
+}
+
+func defaultSaaS() SaaSConfig {
+	return SaaSConfig{GracePeriod: 7 * 24 * time.Hour, RetryInterval: 24 * time.Hour, InviteTTL: 7 * 24 * time.Hour,
+		MaxOrgsPerUser: 20}
+}
+
+// saasToken: 1-64 chars of [a-z0-9_.:-] (plan ids, scopes, entitlement keys).
+func saasToken(s string) bool {
+	if len(s) == 0 || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == ':' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func saasCurrency(c string) bool {
+	if len(c) == 0 || len(c) > 16 || c[0] < 'A' || c[0] > 'Z' {
+		return false
+	}
+	for i := 0; i < len(c); i++ {
+		if !(c[i] >= 'A' && c[i] <= 'Z' || c[i] >= '0' && c[i] <= '9' || c[i] == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func (c Config) validateSaaS() []error {
+	if !slices.Contains(c.Kits, "saas") {
+		return nil
+	}
+	var errs []error
+	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+	s := c.SaaS
+	if !c.Auth.Web.Enabled {
+		add("kit saas requires auth.web.enabled: true (users and sessions)")
+	}
+	if !c.Billing.Enabled {
+		add("kit saas requires billing.enabled: true (org balances)")
+	}
+	if s.GracePeriod < 0 || s.GracePeriod > 90*24*time.Hour {
+		add("saas.grace_period must be within [0, 2160h]")
+	}
+	if s.RetryInterval < time.Minute || s.RetryInterval > 7*24*time.Hour {
+		add("saas.retry_interval must be within [1m, 168h]")
+	}
+	if s.InviteTTL < time.Hour || s.InviteTTL > 30*24*time.Hour {
+		add("saas.invite_ttl must be within [1h, 720h]")
+	}
+	if s.MaxOrgsPerUser < 1 || s.MaxOrgsPerUser > 10000 {
+		add("saas.max_orgs_per_user must be within [1,10000]")
+	}
+	seen := map[string]bool{}
+	for _, sc := range s.APIKeyScopes {
+		switch {
+		case !saasToken(sc):
+			add("saas.api_key_scopes: %q must be 1-64 chars of [a-z0-9_.:-]", sc)
+		case sc == "billing":
+			add("saas.api_key_scopes: \"billing\" is not allowed (an org key could credit its own balance)")
+		case seen[sc]:
+			add("saas.api_key_scopes: duplicate %q", sc)
+		}
+		seen[sc] = true
+	}
+	if len(s.Plans) > 100 {
+		add("saas.plans: at most 100 plans")
+	}
+	ids := map[string]bool{}
+	for i, p := range s.Plans {
+		at := fmt.Sprintf("saas.plans[%d]", i)
+		if !saasToken(p.ID) {
+			add("%s.id must be 1-64 chars of [a-z0-9_.:-]", at)
+		} else if ids[p.ID] {
+			add("%s.id %q is duplicated", at, p.ID)
+		}
+		ids[p.ID] = true
+		if p.Name == "" || len(p.Name) > 100 {
+			add("%s.name must be 1-100 bytes", at)
+		}
+		if p.Price < 0 || p.Price > 1<<53-1 {
+			add("%s.price must be an integer within [0, 2^53-1] minor units", at)
+		}
+		if !saasCurrency(p.Currency) {
+			add("%s.currency must be 1-16 chars of [A-Z0-9_] starting with a letter", at)
+		}
+		if p.Period != "month" && p.Period != "year" {
+			add("%s.period must be month or year", at)
+		}
+		if p.TrialDays < 0 || p.TrialDays > 365 {
+			add("%s.trial_days must be within [0,365]", at)
+		}
+		if len(p.Entitlements) > 100 {
+			add("%s.entitlements: at most 100 keys", at)
+		}
+		for k := range p.Entitlements {
+			if !saasToken(k) {
+				add("%s.entitlements key %q must be 1-64 chars of [a-z0-9_.:-]", at, k)
+			}
+		}
+	}
 	return errs
 }

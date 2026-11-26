@@ -276,6 +276,11 @@ func requireJSON(r *http.Request) error {
 	return nil
 }
 
+// NormalizeEmail is the normalization applied to account emails (trim,
+// lowercase, basic shape check); other packages use it to compare addresses
+// with Session.Email.
+func NormalizeEmail(s string) (string, bool) { return normalizeEmail(s) }
+
 // normalizeEmail trims and lowercases; it accepts one '@' with non-empty
 // local and domain parts and no whitespace/control characters.
 func normalizeEmail(s string) (string, bool) {

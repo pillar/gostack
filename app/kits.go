@@ -9,6 +9,7 @@ import (
 	"github.com/pillar/gostack/core/auth"
 	"github.com/pillar/gostack/core/config"
 	"github.com/pillar/gostack/kits/agent"
+	"github.com/pillar/gostack/kits/saas"
 	"github.com/pillar/gostack/kits/web"
 	"github.com/pillar/gostack/modules/jobs"
 )
@@ -22,6 +23,11 @@ func (a *App) initKits(cfg config.Config) {
 	if slices.Contains(cfg.Kits, "web") {
 		a.Web = &web.Kit{DB: a.DB, Jobs: a.Jobs, Keys: auth.APIKeys{DB: a.DB}, Billing: a.Mod.Billing, WebAuth: a.WebAuth,
 			Cfg: cfg.Web, Production: cfg.Environment == "production", Log: a.Log}
+	}
+	// Config validation guarantees auth.web and billing are enabled.
+	if slices.Contains(cfg.Kits, "saas") && a.WebAuth != nil && a.Mod.Billing != nil {
+		a.SaaS = &saas.Kit{DB: a.DB, Jobs: a.Jobs, Keys: auth.APIKeys{DB: a.DB}, Billing: a.Mod.Billing, WebAuth: a.WebAuth,
+			Cfg: cfg.SaaS, Log: a.Log}
 	}
 }
 
@@ -41,6 +47,12 @@ func (a *App) kitRoutes(mux *http.ServeMux, h Hooks) error {
 	if a.Web != nil {
 		a.Web.Routes(mux)
 	}
+	if a.SaaS != nil {
+		if h.SaaSInvite != nil {
+			a.SaaS.OnInvite = h.SaaSInvite
+		}
+		a.SaaS.Routes(mux)
+	}
 	return errors.Join(errs...)
 }
 
@@ -51,6 +63,11 @@ func (a *App) kitJobHandlers() map[string]jobs.Handler {
 	}
 	if a.Web != nil {
 		for k, v := range a.Web.JobHandlers() {
+			out[k] = v
+		}
+	}
+	if a.SaaS != nil {
+		for k, v := range a.SaaS.JobHandlers() {
 			out[k] = v
 		}
 	}

@@ -56,7 +56,17 @@ type APIKeys struct{ DB *store.DB }
 const apiKeyPrefix = "gsk_"
 
 // Create returns the stored key and the plaintext secret, shown once.
-func (s APIKeys) Create(ctx context.Context, tenant, name string, scopes []string, ttl time.Duration) (APIKey, string, error) {
+func (s APIKeys) Create(ctx context.Context, tenant, name string, scopes []string, ttl time.Duration) (k APIKey, secret string, err error) {
+	err = s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
+		k, secret, err = s.CreateTx(ctx, tx, tenant, name, scopes, ttl)
+		return err
+	})
+	return k, secret, err
+}
+
+// CreateTx is Create inside the caller's write transaction (e.g. to record an
+// audit entry atomically with the key).
+func (s APIKeys) CreateTx(ctx context.Context, tx *sql.Tx, tenant, name string, scopes []string, ttl time.Duration) (APIKey, string, error) {
 	if name == "" || len(scopes) == 0 {
 		return APIKey{}, "", errors.New("name and at least one scope are required")
 	}
@@ -67,11 +77,8 @@ func (s APIKeys) Create(ctx context.Context, tenant, name string, scopes []strin
 		k.ExpiresAt = &exp
 	}
 	secret := NewSecret(apiKeyPrefix)
-	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO api_keys(id,tenant_id,name,key_hash,scopes,created_at,expires_at) VALUES(?,?,?,?,?,?,?)`,
-			k.ID, k.TenantID, k.Name, Hash(secret), strings.Join(scopes, " "), k.CreatedAt, k.ExpiresAt)
-		return err
-	})
+	_, err := tx.ExecContext(ctx, `INSERT INTO api_keys(id,tenant_id,name,key_hash,scopes,created_at,expires_at) VALUES(?,?,?,?,?,?,?)`,
+		k.ID, k.TenantID, k.Name, Hash(secret), strings.Join(scopes, " "), k.CreatedAt, k.ExpiresAt)
 	return k, secret, err
 }
 

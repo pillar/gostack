@@ -11,6 +11,7 @@ import (
 
 	"github.com/pillar/gostack/core/auth"
 	"github.com/pillar/gostack/kits/agent"
+	"github.com/pillar/gostack/kits/saas"
 	"github.com/pillar/gostack/modules/jobs"
 )
 
@@ -85,3 +86,47 @@ func TestAgentAndWebKitsWired(t *testing.T) {
 }
 
 func jsonInt(n int64) string { b, _ := json.Marshal(n); return string(b) }
+
+// kits: [web, saas] wires SaaSKit next to WebKit: routes are mounted behind
+// web sessions, the renewal job handler is registered and the invite hook
+// from Hooks reaches the kit.
+func TestSaaSKitWired(t *testing.T) {
+	c := testConfig(t)
+	c.Kits = []string{"web", "saas"}
+	c.Billing.Enabled = true
+	c.Auth.Web.Enabled = true
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	a := newTestApp(t, c)
+	if a.SaaS == nil || a.Web == nil {
+		t.Fatalf("kits not built: saas=%v web=%v", a.SaaS != nil, a.Web != nil)
+	}
+	called := false
+	srv := httptest.NewServer(a.Handler(Hooks{SaaSInvite: func(context.Context, saas.Invite, string) error { called = true; return nil }}))
+	defer srv.Close()
+	res, err := http.Get(srv.URL + "/v1/orgs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("GET /v1/orgs without session: %d", res.StatusCode)
+	}
+	if _, ok := a.kitJobHandlers()[saas.JobRenew]; !ok {
+		t.Fatal("renewal job handler not registered")
+	}
+	ctx := context.Background()
+	o, err := a.SaaS.CreateOrg(ctx, "usr_1", "Acme", "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := a.SaaS.CreateInvite(ctx, "usr_1", o.ID, "x@example.com", saas.RoleMember); err != nil || !called {
+		t.Fatalf("invite hook called=%v err=%v", called, err)
+	}
+	// Without billing the kit is refused by validation.
+	c.Billing.Enabled = false
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "billing.enabled") {
+		t.Fatalf("saas without billing: %v", err)
+	}
+}

@@ -187,61 +187,74 @@ func checkNote(n string) error {
 
 // exec runs fn under per-tenant idempotency in one write transaction.
 func (s *Service) exec(ctx context.Context, tenant, key, op string, req any, fn func(tx *sql.Tx, now int64) (Result, error)) (Result, error) {
-	if tenant == "" {
-		return Result{}, httpx.BadRequest("tenant required")
-	}
-	if !validKey(key) {
-		return Result{}, httpx.BadRequest("idempotency key must be 1-128 printable ASCII characters and must not start with sys:")
-	}
-	body, err := json.Marshal(req)
+	hash, err := checkExec(tenant, key, op, req)
 	if err != nil {
 		return Result{}, err
 	}
-	h := sha256.New()
-	h.Write([]byte(op))
-	h.Write([]byte{0})
-	h.Write(body)
-	hash := hex.EncodeToString(h.Sum(nil))
-
 	var res Result
 	err = s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
-		res = Result{}
-		var gotHash string
-		var stored []byte
-		err := tx.QueryRowContext(ctx, `SELECT request_hash, response FROM billing_idempotency WHERE tenant_id=? AND key=?`, tenant, key).Scan(&gotHash, &stored)
-		switch {
-		case err == nil:
-			if gotHash != hash {
-				return httpx.Conflict("idempotency_key_reused", "idempotency key was used with a different request")
-			}
-			if err := json.Unmarshal(stored, &res); err != nil {
-				return err
-			}
-			res.Replayed = true
-			return nil
-		case !errors.Is(err, sql.ErrNoRows):
-			return err
-		}
-		now := s.now().UnixMilli()
-		r, err := fn(tx, now)
-		if err != nil {
-			return err
-		}
-		out, err := json.Marshal(r)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO billing_idempotency(tenant_id,key,op,request_hash,response,created_at) VALUES(?,?,?,?,?,?)`,
-			tenant, key, op, hash, out, now); err != nil {
-			return err
-		}
-		res = r
-		return nil
+		var err error
+		res, err = s.execIn(ctx, tx, tenant, key, op, hash, fn)
+		return err
 	})
 	if err != nil {
 		return Result{}, err
 	}
 	return res, nil
+}
+
+// checkExec validates tenant and key and returns the request hash.
+func checkExec(tenant, key, op string, req any) (string, error) {
+	if tenant == "" {
+		return "", httpx.BadRequest("tenant required")
+	}
+	if !validKey(key) {
+		return "", httpx.BadRequest("idempotency key must be 1-128 printable ASCII characters and must not start with sys:")
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	h.Write([]byte(op))
+	h.Write([]byte{0})
+	h.Write(body)
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// execIn is exec inside the caller's write transaction.
+func (s *Service) execIn(ctx context.Context, tx *sql.Tx, tenant, key, op, hash string, fn func(tx *sql.Tx, now int64) (Result, error)) (Result, error) {
+	var res Result
+	var gotHash string
+	var stored []byte
+	err := tx.QueryRowContext(ctx, `SELECT request_hash, response FROM billing_idempotency WHERE tenant_id=? AND key=?`, tenant, key).Scan(&gotHash, &stored)
+	switch {
+	case err == nil:
+		if gotHash != hash {
+			return Result{}, httpx.Conflict("idempotency_key_reused", "idempotency key was used with a different request")
+		}
+		if err := json.Unmarshal(stored, &res); err != nil {
+			return Result{}, err
+		}
+		res.Replayed = true
+		return res, nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return Result{}, err
+	}
+	now := s.now().UnixMilli()
+	r, err := fn(tx, now)
+	if err != nil {
+		return Result{}, err
+	}
+	out, err := json.Marshal(r)
+	if err != nil {
+		return Result{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO billing_idempotency(tenant_id,key,op,request_hash,response,created_at) VALUES(?,?,?,?,?,?)`,
+		tenant, key, op, hash, out, now); err != nil {
+		return Result{}, err
+	}
+	return r, nil
 }
 
 const accountCols = `tenant_id,id,currency,available,reserved,version,created_at,updated_at`
@@ -376,6 +389,38 @@ func (s *Service) Credit(ctx context.Context, tenant, key, accountID string, amo
 func (s *Service) Debit(ctx context.Context, tenant, key, accountID string, amount int64, note string) (Result, error) {
 	return s.simple(ctx, tenant, key, "debit", accountID, amount, note, func() Entry {
 		return Entry{Type: "debit", DeltaAvailable: -amount}
+	})
+}
+
+// DebitTx is Debit inside the caller's write transaction (store.DB.WriteTx),
+// so a charge commits or rolls back together with the caller's own change.
+// Same idempotency semantics as Debit (a key that already charged returns
+// the stored result with Replayed). The errors insufficient_funds and
+// not_found (account) are detected without a failed statement, so the caller
+// may continue the transaction after them; any other error must be returned.
+func (s *Service) DebitTx(ctx context.Context, tx *sql.Tx, tenant, key, accountID string, amount int64, note string) (Result, error) {
+	if err := checkAmount(amount, false); err != nil {
+		return Result{}, err
+	}
+	if err := checkNote(note); err != nil {
+		return Result{}, err
+	}
+	req := struct {
+		Account string
+		Amount  int64
+		Note    string
+	}{accountID, amount, note}
+	hash, err := checkExec(tenant, key, "debit", req)
+	if err != nil {
+		return Result{}, err
+	}
+	return s.execIn(ctx, tx, tenant, key, "debit", hash, func(tx *sql.Tx, now int64) (Result, error) {
+		e := Entry{Type: "debit", DeltaAvailable: -amount, AccountID: accountID, Amount: amount, IdempotencyKey: key, Note: note}
+		a, err := applyBalance(ctx, tx, tenant, &e, now)
+		if err != nil {
+			return Result{}, err
+		}
+		return Result{Account: a, Entry: &e}, nil
 	})
 }
 

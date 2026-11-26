@@ -18,6 +18,15 @@ go build -o bin/{{.Name}} .
 {{- end}}
 ./bin/{{.Name}} --config gostack.yaml serve
 ```
+{{- if .SaaS}}
+
+SaaS flow: sign up (`POST /v1/auth/signup`), create an org (`POST /v1/orgs` with
+the `X-CSRF-Token` from signup), invite members, subscribe to a plan
+(`POST /v1/orgs/{org}/subscription`). Paid plans are charged from the org's
+prepaid balance: credit it from your payment integration with `a.SaaS.TopUp`
+(Go) or the billing API (`apikey create --scope billing --tenant <org id>`,
+operator only). See GoStack docs/api/saas.md.
+{{- end}}
 
 Deployment templates live in `deploy/` (systemd unit, Litestream config). Read
 them before use: paths, user and bucket names must be adapted.
