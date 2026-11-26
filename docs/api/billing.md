@@ -48,7 +48,15 @@ outcome. No retry or charge happens automatically for reconciling reservations.
 
 Every mutation requires an idempotency key (1–128 printable ASCII, must not
 start with `sys:`, which is reserved for sweeper entries). Keys are unique per
-tenant across all billing operations and are stored permanently.
+tenant across all billing operations. The stored results are kept for
+`billing.idempotency_retention` (default `720h`, must be `> 168h`, the maximum
+reservation TTL) and then purged by `Maintain` (index `billing_idempotency_created`,
+migration 0023; batches of 1000 rows per transaction, at most 100 batches per
+run). After the purge a retried key no longer replays: a key that wrote a ledger
+entry (credit, debit, reserve, settle, release, expire) is refused with
+`409 idempotency_key_reused` because ledger keys stay unique forever, so it can
+never apply twice; `create_account` and `mark_uncertain` keys run again (and
+then fail on the current state, e.g. `account_exists`).
 
 - Same key + same operation + same parameters → the stored result is returned
   (`Result.Replayed = true`; HTTP header `Idempotent-Replayed: true`); nothing
@@ -70,7 +78,8 @@ svc.Release(ctx, tenant, key, reservationID, note)
 svc.MarkUncertain(ctx, tenant, key, reservationID, note)
 svc.ResolveReconciliation(ctx, tenant, key, reservationID, "settle"|"release", actual, operatorNote)
 svc.ExpireReservations(ctx, limit)   // sweeper, all tenants, one transaction
-svc.Maintain(ctx)                    // runs the sweeper until no due reservations remain
+svc.Maintain(ctx)                    // runs the sweeper until no due reservations remain, then PurgeIdempotency
+svc.PurgeIdempotency(ctx)            // deletes idempotency records older than IdempotencyRetention
 svc.Reconcile(ctx, tenant /* "" = all tenants: operator tooling only */) ([]billing.Mismatch, error)
 svc.GetAccount / GetReservation / Entries
 ```

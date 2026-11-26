@@ -5377,7 +5377,11 @@ paths:
       x-gostack-module: maas
       summary: Metered OpenAI-compatible chat completion (stream or not)
       description: |
-        The body is an OpenAI chat completion request (≤ `maas.max_request_bytes`); unknown fields are forwarded.
+        The body is an OpenAI chat completion request (≤ `maas.max_request_bytes`, received within
+        `maas.body_read_timeout`, else `408 body_read_timeout`). Only the fields of MaasChatRequest are accepted;
+        any other field, a message field beyond role/content/name/tool_calls/tool_call_id/refusal, or a content part
+        that is not `text` is refused with `400 unsupported_parameter` (`error.param` names it) unless the model sets
+        `allow_non_text_input`.
         `model` must be an enabled chat model; `n` must be 1; `max_tokens` / `max_completion_tokens` are clamped to the
         model's `max_output_tokens` (absent: `default_max_output_tokens` is sent as `max_tokens`). Before the upstream
         call the upper-bound cost (request body bytes as input tokens + max output tokens) is reserved on the tenant's
@@ -5387,8 +5391,9 @@ paths:
         is forwarded only if the client asked for it. Errors after the stream started are sent as a final
         `data: {"error":{...}}` event. Header `X-Usage-Id` names the usage row.
         Errors: `402 insufficient_balance|billing_account_missing`, `404 model_not_found`,
-        `429 rate_limited|concurrency_limit_exceeded|upstream_rate_limited`, `400 upstream_invalid_request`,
-        `502 upstream_error`, `504 upstream_timeout`.
+        `429 rate_limited|concurrency_limit_exceeded|upstream_rate_limited`, `400 upstream_invalid_request|unsupported_parameter`,
+        `408 body_read_timeout`, `502 upstream_error` (also for a 200 error body, or a non-SSE answer to a stream request),
+        `504 upstream_timeout`.
       security: [{maasKey: []}]
       requestBody:
         required: true
@@ -5410,6 +5415,7 @@ paths:
         '402': {$ref: '#/components/responses/MaasError'}
         '403': {$ref: '#/components/responses/MaasError'}
         '404': {$ref: '#/components/responses/MaasError'}
+        '408': {$ref: '#/components/responses/MaasError'}
         '413': {$ref: '#/components/responses/MaasError'}
         '429': {$ref: '#/components/responses/MaasError'}
         '502': {$ref: '#/components/responses/MaasError'}
@@ -5422,7 +5428,8 @@ paths:
       x-gostack-module: maas
       summary: Metered OpenAI-compatible embeddings (no streaming)
       description: |
-        `model` must be an enabled embeddings model; `input` is required. Billing as for chat with zero output tokens.
+        `model` must be an enabled embeddings model; `input` is required; other fields than model, input,
+        encoding_format, dimensions and user get `400 unsupported_parameter`. Billing as for chat with zero output tokens.
       security: [{maasKey: []}]
       requestBody:
         required: true
@@ -5431,10 +5438,13 @@ paths:
             schema:
               type: object
               required: [model, input]
-              additionalProperties: true
+              additionalProperties: false
               properties:
                 model: {type: string}
                 input: {}
+                encoding_format: {type: string}
+                dimensions: {type: integer}
+                user: {type: string}
       responses:
         '200':
           description: Upstream response (model rewritten to the public id).
@@ -5448,6 +5458,7 @@ paths:
         '402': {$ref: '#/components/responses/MaasError'}
         '403': {$ref: '#/components/responses/MaasError'}
         '404': {$ref: '#/components/responses/MaasError'}
+        '408': {$ref: '#/components/responses/MaasError'}
         '413': {$ref: '#/components/responses/MaasError'}
         '429': {$ref: '#/components/responses/MaasError'}
         '502': {$ref: '#/components/responses/MaasError'}
@@ -5855,6 +5866,8 @@ components:
         - upstream_timeout
         - upstream_rate_limited
         - upstream_invalid_request
+        - unsupported_parameter
+        - body_read_timeout
     MaasErrorEnvelope:
       type: object
       required: [error, request_id]
@@ -5868,7 +5881,7 @@ components:
               type: string
               enum: [invalid_request_error, authentication_error, permission_error, insufficient_quota, rate_limit_error, api_error, server_error]
             code: {$ref: '#/components/schemas/ErrorCode'}
-            param: {type: 'null'}
+            param: {type: [string, 'null'], description: "The offending parameter path for unsupported_parameter (e.g. messages[0].content[1].type), else null."}
         request_id: {type: string}
     MaasModel:
       type: object
@@ -5889,15 +5902,35 @@ components:
     MaasChatRequest:
       type: object
       required: [model, messages]
-      additionalProperties: true
+      additionalProperties: false
+      description: Allowlist; any other field is refused with 400 unsupported_parameter.
       properties:
         model: {type: string}
-        messages: {type: array, minItems: 1, items: {type: object}}
+        messages:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            description: "Fields role, content, name, tool_calls, tool_call_id, refusal. content is a string, null or an array of {type: text, text} parts (other part types only with the model's allow_non_text_input)."
         stream: {type: boolean}
         stream_options: {type: object, properties: {include_usage: {type: boolean}}}
         max_tokens: {type: integer, minimum: 1}
         max_completion_tokens: {type: integer, minimum: 1}
         n: {type: integer, enum: [1]}
+        temperature: {type: number}
+        top_p: {type: number}
+        stop: {}
+        presence_penalty: {type: number}
+        frequency_penalty: {type: number}
+        logit_bias: {type: object}
+        logprobs: {type: boolean}
+        top_logprobs: {type: integer}
+        seed: {type: integer}
+        response_format: {type: object}
+        tools: {type: array}
+        tool_choice: {}
+        parallel_tool_calls: {type: boolean}
+        user: {type: string}
     MaasUsage:
       type: object
       properties:
@@ -5907,7 +5940,7 @@ components:
         model: {type: string}
         kind: {type: string, enum: [chat, embeddings]}
         stream: {type: boolean}
-        status: {type: string, enum: [pending, succeeded, interrupted, failed, abandoned]}
+        status: {type: string, enum: [pending, succeeded, interrupted, failed, abandoned, reconciling]}
         estimated: {type: boolean, description: Tokens estimated (usage missing or stream cut).}
         capped: {type: boolean, description: Actual cost exceeded the reservation; the reservation was charged.}
         input_tokens: {type: integer}
@@ -5918,7 +5951,7 @@ components:
         reserved: {type: integer}
         cost: {type: integer}
         reservation_id: {type: string}
-        billing_state: {type: string, enum: [none, reserved, settled, released, error]}
+        billing_state: {type: string, enum: [none, reserved, settled, released, error, uncertain]}
         upstream_status: {type: integer}
         error_code: {type: string}
         latency_ms: {type: integer}

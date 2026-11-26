@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -150,19 +151,9 @@ func (k *Kit) proxy(w http.ResponseWriter, r *http.Request, key auth.APIKey, kin
 	if ok, retry := k.limiter.Allow(key.ID); !ok {
 		return httpx.RateLimited(retry)
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, cfg.MaxRequestBytes))
-	if err != nil {
-		var mbe *http.MaxBytesError
-		if errors.As(err, &mbe) {
-			return httpx.TooLarge("request body exceeds maas.max_request_bytes")
-		}
-		return httpx.BadRequest("could not read body")
-	}
-	c, err := k.prepare(kind, body)
-	if err != nil {
-		return err
-	}
-	newCall(r, key, c)
+	// The tenant's slot is taken before the body is read, so slow bodies
+	// occupy the sender's own slots, and the body must arrive within
+	// maas.body_read_timeout.
 	release, ok := k.acquire(key.TenantID, cfg.MaxConcurrentPerTenant)
 	if !ok {
 		e := httpx.NewError(http.StatusTooManyRequests, "concurrency_limit_exceeded", "too many concurrent requests for this tenant")
@@ -170,17 +161,39 @@ func (k *Kit) proxy(w http.ResponseWriter, r *http.Request, key auth.APIKey, kin
 		return e
 	}
 	defer release()
-	c.start = k.now()
-	if err := k.reserve(r.Context(), c); err != nil {
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(cfg.BodyReadTimeout))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, cfg.MaxRequestBytes))
+	if err != nil {
+		var mbe *http.MaxBytesError
+		switch {
+		case errors.As(err, &mbe):
+			return httpx.TooLarge("request body exceeds maas.max_request_bytes")
+		case errors.Is(err, os.ErrDeadlineExceeded):
+			return httpx.NewError(http.StatusRequestTimeout, "body_read_timeout", "request body not received within maas.body_read_timeout")
+		}
+		return httpx.BadRequest("could not read body")
+	}
+	// The upstream phase: the listener must not cut the request (a read
+	// deadline hit while streaming would cancel the request context).
+	_ = rc.SetReadDeadline(time.Now().Add(cfg.UpstreamTimeout + 30*time.Second))
+	c, err := k.prepare(kind, body)
+	if err != nil {
 		return err
 	}
-	if err := k.insertPending(r.Context(), c); err != nil {
+	newCall(r, key, c)
+	c.start = k.now()
+	// Reserve and insert the pending row detached from the client: a
+	// reservation is never left behind by a disconnect.
+	ctx, cancel := detached(r.Context(), 15*time.Second)
+	defer cancel()
+	if err := k.reserve(ctx, c); err != nil {
+		return err
+	}
+	if err := k.insertPending(ctx, c); err != nil {
 		if c.rsvID != "" {
-			ctx, cancel := finalizeCtx(r.Context())
-			if _, rerr := k.Billing.Release(ctx, c.tenant, "maas:"+c.usageID+":release", c.rsvID, "maas "+c.usageID+" not started"); rerr != nil {
-				k.log().Error("maas release failed; reservation will expire", "usage_id", c.usageID, "err", rerr)
-			}
-			cancel()
+			c.finished = false
+			k.finish(r.Context(), c, outcome{status: StatusFailed, errorCode: "not_started"}, false)
 		}
 		return err
 	}
@@ -225,10 +238,14 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	if e.RetryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int((e.RetryAfter+time.Second-1)/time.Second)))
 	}
+	var param any
+	if p, ok := e.Details["param"].(string); ok {
+		param = p
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(e.Status)
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"error":      map[string]any{"message": e.Message, "type": errorType(e.Status), "code": e.Code, "param": nil},
+		"error":      map[string]any{"message": e.Message, "type": errorType(e.Status), "code": e.Code, "param": param},
 		"request_id": httpx.RequestID(r.Context()),
 	})
 }

@@ -277,6 +277,8 @@ func Defaults() Config {
 		Agent: defaultAgent(),
 		Web:   defaultWeb(),
 		Maas:  defaultMaas(),
+
+		Billing: BillingConfig{IdempotencyRetention: 30 * 24 * time.Hour},
 	}
 }
 

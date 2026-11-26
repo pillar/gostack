@@ -20,6 +20,7 @@ import (
 
 	"github.com/pillar/gostack/adapters/pgtest"
 	"github.com/pillar/gostack/adapters/sqlite"
+	"github.com/pillar/gostack/adapters/store"
 	"github.com/pillar/gostack/core/auth"
 	"github.com/pillar/gostack/core/config"
 	"github.com/pillar/gostack/core/httpx"
@@ -106,6 +107,36 @@ func (u *upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		usage = map[string]any{"prompt_tokens": 1_000_000_000, "completion_tokens": 5}
 	case "up-nousage":
 		usage = nil
+	case "up-200err": // 200 with an error object, also for stream requests
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"error":{"message":"overloaded `+upstreamKey+`","type":"server_error"}}`)
+		return
+	case "up-headers": // accepts the stream, then produces nothing until the client leaves
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(200)
+		fl.Flush()
+		<-r.Context().Done()
+		return
+	case "up-nochoices": // a usage chunk without a choices key
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, chunk("Hi"))
+		io.WriteString(w, `data: {"id":"c1","object":"chat.completion.chunk","model":"x","usage":{"prompt_tokens":10,"completion_tokens":5}}`+"\n\n")
+		io.WriteString(w, "data: [DONE]\n\n")
+		return
+	case "up-bigline": // one chunk, then a line above the stream line cap
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, chunk("abcdefgh"))
+		io.WriteString(w, chunk(strings.Repeat("x", 10<<10)))
+		io.WriteString(w, "data: [DONE]\n\n")
+		return
+	case "up-big":
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"content":"`+strings.Repeat("x", 8<<10)+`"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`)
+		return
+	case "up-pretty": // formatting and a nested "model" key must survive the model rewrite
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, "{\n  \"id\" : \"x\",\n  \"choices\" : [ {\"message\": {\"content\": \"Hello!\", \"model\": \"nested\"}} ],\n  \"model\" :  \"upstream-name\" ,\n  \"usage\": {\"prompt_tokens\": 10, \"completion_tokens\": 5}\n}\n")
+		return
 	}
 	if model == "up-cut" {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -138,6 +169,7 @@ func (u *upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type env struct {
 	k   *maas.Kit
 	b   *billing.Service
+	fl  *faultyLedger
 	up  *upstream
 	srv *httptest.Server
 	log *lockedBuf
@@ -170,6 +202,9 @@ func newEnv(t *testing.T, mut func(*config.MaasConfig)) *env {
 		model("embed", "up-embed", func(m *config.MaasModel) { m.Kind = "embeddings"; m.MaxOutputTokens, m.DefaultMaxOutputTokens = 0, 0 }),
 		model("off", "up-ok", func(m *config.MaasModel) { m.Disabled = true }),
 		model("free", "up-ok", func(m *config.MaasModel) { m.InputPricePerMTok, m.OutputPricePerMTok = 0, 0 }),
+		model("err200", "up-200err"), model("headers", "up-headers"), model("nochoices", "up-nochoices"),
+		model("bigline", "up-bigline"), model("big", "up-big"), model("pretty", "up-pretty"),
+		model("vision", "up-ok", func(m *config.MaasModel) { m.AllowNonTextInput = true }),
 	}
 	for i := range cfg.Models {
 		cfg.Models[i].BaseURL = base
@@ -179,11 +214,45 @@ func newEnv(t *testing.T, mut func(*config.MaasConfig)) *env {
 	}
 	lb := &lockedBuf{}
 	b := &billing.Service{DB: db}
-	k := &maas.Kit{DB: db, Billing: b, Keys: auth.APIKeys{DB: db}, Log: slog.New(slog.NewTextHandler(lb, nil))}
+	fl := &faultyLedger{Service: b}
+	k := &maas.Kit{DB: db, Billing: fl, Keys: auth.APIKeys{DB: db}, Log: slog.New(slog.NewTextHandler(lb, nil))}
 	k.Init(cfg)
 	srv := httptest.NewServer(httpx.WithRequestID()(k.Handler()))
 	t.Cleanup(srv.Close)
-	return &env{k: k, b: b, up: up, srv: srv, log: lb, t: t}
+	return &env{k: k, b: b, fl: fl, up: up, srv: srv, log: lb, t: t}
+}
+
+// faultyLedger injects billing failures: settleFails transient errors
+// (store overload; -1 = always) and an optional gate Reserve waits on.
+type faultyLedger struct {
+	*billing.Service
+	mu             sync.Mutex
+	settleFails    int
+	settleCalls    int
+	reserveGate    chan struct{}
+	reserveEntered chan struct{}
+}
+
+func (f *faultyLedger) Settle(ctx context.Context, tenant, key, id string, actual int64, note string) (billing.Result, error) {
+	f.mu.Lock()
+	f.settleCalls++
+	fail := f.settleFails != 0
+	if f.settleFails > 0 {
+		f.settleFails--
+	}
+	f.mu.Unlock()
+	if fail {
+		return billing.Result{}, store.ErrOverloaded
+	}
+	return f.Service.Settle(ctx, tenant, key, id, actual, note)
+}
+
+func (f *faultyLedger) Reserve(ctx context.Context, tenant, key, acct string, amount int64, ttl time.Duration, note string) (billing.Result, error) {
+	if f.reserveGate != nil {
+		f.reserveEntered <- struct{}{}
+		<-f.reserveGate
+	}
+	return f.Service.Reserve(ctx, tenant, key, acct, amount, ttl, note)
 }
 
 func (e *env) key(tenant string, scopes ...string) string {
@@ -651,7 +720,7 @@ func TestModelsAndValidation(t *testing.T) {
 		Data   []maas.ModelInfo
 	}
 	_ = json.Unmarshal(r.body, &list)
-	if list.Object != "list" || len(list.Data) != 10 {
+	if list.Object != "list" || len(list.Data) != 17 {
 		t.Fatalf("models %s", r.body)
 	}
 	for _, m := range list.Data {

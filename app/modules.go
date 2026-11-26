@@ -88,7 +88,7 @@ func (a *App) initModules(cfg config.Config) error {
 		}
 	}
 	if cfg.Billing.Enabled {
-		m.Billing = &billing.Service{DB: a.DB}
+		m.Billing = &billing.Service{DB: a.DB, IdempotencyRetention: cfg.Billing.IdempotencyRetention}
 	}
 	var err error
 	if m.Storage, m.LocalStorage, err = newStorage(cfg.Storage); err != nil {
