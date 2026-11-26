@@ -272,5 +272,8 @@ func (a *App) maintainers() map[string]maintainer {
 	if m.Billing != nil {
 		out["billing"] = m.Billing
 	}
+	if a.SaaS != nil {
+		out["saas"] = a.SaaS // reschedules lost renewal jobs
+	}
 	return out
 }

@@ -52,6 +52,7 @@ k.Entitled(ctx, orgID, key) (value int64, ok bool, err error)
 k.Balances(ctx, userID, orgID) ([]billing.Account, error)
 k.TopUp(ctx, orgID, currency, amount, idempotencyKey, note) (billing.Result, error)
 k.Audit(ctx, userID, orgID, beforeSeq, limit)
+k.Maintain(ctx) // reschedules lost renewal jobs (app maintenance loop)
 ```
 
 `Entitled` returns an error separately (a database failure is not reported as
@@ -67,7 +68,7 @@ valid. The token is also returned once to the inviting admin.
 
 All routes require the webauth session cookie; unsafe methods also need
 `X-CSRF-Token` and pass the webauth Origin / `Sec-Fetch-Site` check (same as
-`/v1/auth/*` and WebKit editor sessions). `OPTIONS /v1/orgs/*` answers CORS
+`/v1/auth/*` and WebKit editor sessions). `OPTIONS /v1/orgs` and `OPTIONS /v1/orgs/*` answer CORS
 preflights for `auth.web.allowed_origins`. Body limit 16 KiB. Responses carry
 `Cache-Control: no-store`.
 
@@ -102,6 +103,12 @@ Contract: `docs/openapi/gostack.yaml` (tag `saas`).
 - Single use (`accepted_at`), revocable (`revoked_at`), expires after
   `saas.invite_ttl`. Only an owner can create an owner invite. At most 500
   pending invites per org. Inviting the email of an existing member is refused.
+- An invite is only as good as its creator's current role: when the creator is
+  demoted, their pending invites for roles they can no longer grant are revoked
+  (all of them when they are removed or leave), in the same transaction and
+  audited (`invite.revoked`, reason `creator_role_changed`). Accepting also
+  re-checks that the creator is still a member who may grant the invited role
+  (`409 invite_revoked` otherwise).
 
 ## Org API keys
 
@@ -112,6 +119,10 @@ could credit the org's own balance through `/v1/billing/*`. Listing shows all
 keys of the org tenant, including ones an operator created with
 `apikey create --tenant <org id>`; admins can revoke those too. Creation and
 revocation are audited in the same transaction (`auth.APIKeys.CreateTx`).
+Keys belong to the org, not to the member who created them: removing or
+demoting that member does **not** revoke them. Find them in the audit log
+(`api_key.created` with the member as actor) or the key list and revoke them
+with `DELETE /v1/orgs/{org}/api-keys/{id}` when the member should lose access.
 
 ## Plans and subscriptions
 
@@ -132,8 +143,10 @@ its subscriptions at their next renewal (`cancel_reason: plan_removed`).
   immediately in the same transaction as the subscription row (`409
   insufficient_funds` changes nothing). Free plans (`price: 0`) are never
   charged.
-- **Change plan**: immediate. While trialing, only the plan changes (trial
-  continues, no charge). Otherwise a new period starts now and the full price
+- **Change plan**: immediate. While trialing, switching to a plan that has
+  `trial_days` keeps trialing (no charge) with trial end = min(current trial
+  end, trial start + the new plan's `trial_days`). Switching to a plan without
+  trial, or one whose trial would already be over, ends the trial. Otherwise a new period starts now and the full price
   of the new plan is charged; **no proration** — unused time of the old period
   is not credited, and the billing anchor moves to now.
 - **Cancel**: scheduled for the end of the current period (`cancel_at_period_end`),
@@ -141,8 +154,10 @@ its subscriptions at their next renewal (`cancel_reason: plan_removed`).
   canceled immediately.
 - **Periods**: calendar months/years in UTC from an anchor; the day is clamped
   to the month's end (anchor Jan 31 → Feb 28 → Mar 31). The anchor is the
-  subscribe/change time, or the trial end for trials. Recovery from
-  `past_due` keeps the anchor (the paid period starts at the old period end).
+  subscribe/change time, or the trial end for the first paid period after a
+  trial (also when that payment comes late from `past_due`, so the period is
+  exactly one plan period long). Recovery from `past_due` keeps the anchor (the
+  paid period starts at the old period end).
 - **Renewal** (`saas.renew` job, enqueued in the same transaction as each
   state change, run at period end): debits `price` with billing idempotency key
   `saas-sub:<subscription id>:<period n>` via `billing.Service.DebitTx`, in the
@@ -156,6 +171,10 @@ its subscriptions at their next renewal (`cancel_reason: plan_removed`).
   retry (or by changing plan, which charges immediately). If still unpaid at
   the end of grace the subscription is `canceled` (`payment_failed`) and
   entitlements are empty. `grace_period: 0` cancels on the first failure.
+- **Free time by design**: an org gets at most one trial (any earlier
+  subscription with a trial blocks another), but an unpaid trial still keeps
+  its entitlements through the grace period, so the maximum unpaid use is
+  `trial_days + grace_period`. Set `grace_period` accordingly.
 - **Entitlements**: the current plan's map while `trialing`, `active` or
   `past_due`; empty when there is no current subscription.
 
@@ -194,9 +213,12 @@ All keys are restart-only.
   invite hook runs after commit). Overload → `503 overloaded`.
 - Charges and subscription state commit atomically; double job execution
   never double-charges (verified with billing ledger reconciliation).
-- Renewal jobs have 20 attempts; a job that keeps failing for database
-  reasons ends dead and the subscription stays in its state until an operator
-  replays it (`jobs replay`). There is no periodic sweep.
+- Renewal jobs have 20 attempts; a job that keeps failing (e.g. a long
+  database outage) ends dead. `Kit.Maintain` (run by the app's maintenance
+  loop every 10 minutes) finds due non-canceled subscriptions without a live
+  renewal job and enqueues a new one (dedupe key counts the dead jobs, at most
+  100 per pass), so a lost job delays renewal by at most one pass after the
+  outage; `jobs replay` remains available.
 - The job runs at `period_end`; with a busy queue renewal happens late, never
   early (an early run returns an error and is retried).
 
@@ -209,7 +231,11 @@ revocation; renewal success, month clamping, insufficient funds → past_due →
 top-up recovery, past_due through grace → canceled; concurrent/double renewal
 job runs charge once (ledger count + `billing.Reconcile`); trial, plan change
 without proration, cancel/resume, no second trial; audit append-only; HTTP
-flow with real webauth sessions and CSRF. `core/config` validation cases,
+flow with real webauth sessions and CSRF. Review regressions
+(`review_fixes_test.go`): first paid period after a late-paid trial is one
+plan period (monthly and yearly); trial switch to a plan without trial
+charges; invites of demoted/removed members are revoked and re-checked on
+accept; `Maintain` reschedules a dead renewal job; `OPTIONS /v1/orgs`. `core/config` validation cases,
 `app` wiring and OpenAPI coverage.
 
 ## Not provided (不提供)

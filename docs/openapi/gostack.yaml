@@ -5568,6 +5568,15 @@ paths:
                 properties:
                   orgs: {type: array, items: {$ref: '#/components/schemas/SaaSOrg'}}
         '401': {$ref: '#/components/responses/Unauthorized'}
+    options:
+      operationId: saasPreflightRoot
+      tags: [saas]
+      x-gostack-module: saas
+      summary: CORS preflight for /v1/orgs
+      description: Always 204; same CORS headers as `/v1/orgs/{path}`.
+      security: []
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
   /v1/orgs/{path}:
     parameters:
       - name: path
@@ -5595,6 +5604,8 @@ paths:
         (normalized, case-insensitive). Single use. Errors: `404 not_found`
         (unknown token), `409 invite_used`, `409 invite_revoked`,
         `409 invite_expired`, `403 invite_email_mismatch`, `409 already_member`.
+        `409 invite_revoked` also when the invite's creator was demoted or
+        removed and can no longer grant the role.
       security: [{webSession: [], csrfToken: []}]
       requestBody:
         required: true
@@ -5943,8 +5954,10 @@ paths:
       x-gostack-module: saas
       summary: Switch plan immediately (admin or owner; no proration)
       description: |
-        Trialing: the plan changes, the trial continues, nothing is charged.
-        Otherwise a new period starts now and the new plan's full price is
+        Trialing and the new plan has `trial_days`: the trial continues with end
+        = min(current trial end, trial start + new trial_days), nothing is
+        charged. Otherwise (incl. a trial switching to a plan without trial)
+        the trial ends, a new period starts now and the new plan's full price is
         charged; unused time is not credited. Errors: `404 not_found`,
         `409 same_plan`, `409 insufficient_funds` (nothing changed).
       security: [{webSession: [], csrfToken: []}]
